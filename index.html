@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FM to ODC Night Shift Plan and Upstream Planning</title>
+<meta name="claude:search" content="Dashboard that takes a Current Status Excel file and an FM to ODC base file, builds Current Remarks, matches them by AWB and shows Remarks counts and origin city summaries. Looks like a clean light or dark pivot-table report.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#667085;--bd:#e1e5ec;--ac:#1d6fe0;--hd:#e8f0fc;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171d;--card:#1d2129;--tx:#e8ebf0;--mut:#9aa3b2;--bd:#2d333f;--ac:#5b9cf5;--hd:#24324a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14171d;--card:#1d2129;--tx:#e8ebf0;--mut:#9aa3b2;--bd:#2d333f;--ac:#5b9cf5;--hd:#24324a;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0 0 4px}p.sub{color:var(--mut);margin:0 0 18px}
+.up{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px}
+.card h3{margin:0 0 8px;font-size:15px}
+.ok{color:#198754;font-size:13px;margin-top:6px}
+button{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer;margin:14px 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+#msg{color:var(--mut);margin-left:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:12px}
+.scroll{max-height:380px;overflow:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:6px 10px;border-bottom:1px solid var(--bd);text-align:left}
+th{background:var(--hd);position:sticky;top:0}
+td.n,th.n{text-align:right}
+tr.t td{font-weight:700;background:var(--hd)}
+.wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main>
+<h1>FM to ODC Night Shift Plan and Upstream Planning</h1>
+<p class="sub">Upload the Current Status file (Excel) and the FM to ODC base file (CSV), then click Generate Summary. The big CSV is read in small parts, so every row is counted without hanging the browser. Everything runs in your browser.</p>
+<div class="up">
+<div class="card"><h3>1. Current Status file</h3><input type="file" id="f1" accept=".xlsx,.xls,.csv"><div class="ok" id="o1"></div></div>
+<div class="card"><h3>2. FM to ODC base file</h3><input type="file" id="f2" accept=".csv"><div class="ok" id="o2"></div></div>
+</div>
+<button id="go" disabled>Generate Summary</button> <button id="gz" disabled>Download small copy (.csv.gz)</button><span id="msg"></span>
+<div id="out"></div>
+</main>
+<script>
+var S={a:null,b:null};
+function $(i){return document.getElementById(i)}
+function norm(s){return String(s==null?"":s).trim().toLowerCase()}
+function load(inp,key,ok,need){
+  inp.addEventListener("change",function(){
+    var f=inp.files[0];if(!f)return;
+    $(ok).textContent="Reading file…";
+    var r=new FileReader();
+    r.onload=function(){
+      setTimeout(function(){
+        try{
+          var wb=XLSX.read(new Uint8Array(r.result),{type:"array"});
+          var rows=null;
+          for(var i=0;i<wb.SheetNames.length;i++){
+            var js=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[i]],{defval:""});
+            if(js.length&&need.every(function(h){return Object.keys(js[0]).some(function(k){return norm(k)===h})})){rows=js;break}
+          }
+          if(!rows){$(ok).textContent="Required columns not found: "+need.join(", ");S[key]=null}
+          else{S[key]=rows;$(ok).textContent="Loaded "+rows.length.toLocaleString()+" rows"}
+        }catch(e){$(ok).textContent="Could not read this file";S[key]=null}
+        $("go").disabled=!(S.a&&S.b);
+      },30);
+    };
+    r.readAsArrayBuffer(f);
+  });
+}
+load($("f1"),"a","o1",["awb_number","current_location","item_status","manifest_status"]);
+$("f2").addEventListener("change",function(){var f=$("f2").files[0];S.b=f||null;$("o2").textContent=f?f.name+" ("+(f.size/1048576).toFixed(1)+" MB) ready, will be read in small parts":"";$("go").disabled=!(S.a&&S.b);$("gz").disabled=!S.b});
+function col(row,name){for(var k in row){if(norm(k)===name)return row[k]}return ""}
+function remark(loc,B,C){
+  var A=norm(loc);A=(A===""||A==="ncr bilaspur dc")?A:"other";
+  B=norm(B);C=norm(C);var ncr=A==="ncr bilaspur dc",oth=A==="other";
+  if(ncr&&B==="in_manifest"&&C==="received_at_dc")return "BRSNR";
+  if(B==="received_at_dc"||(ncr&&B==="in_manifest"&&C==="partially_closed"))return "RECEIVED_AT_DC";
+  if((oth&&(C==="received_at_via"||C==="new_created"))||B==="received_at_pickup_hub"||B==="received_from_client_warehouse"||(oth&&B==="in_hdc_manifest"&&C==="new_created"))return "Not connected from FM";
+  if(oth&&(C==="in_transit"||C==="in_mm"))return "IN_TRANSIT";
+  return "Manifested";
+}
+function tbl(h1,h2,pairs,total){
+  var s='<div class="wrap"><table><tr><th>'+h1+'</th><th class="n">'+h2+'</th></tr>';
+  pairs.forEach(function(p){s+='<tr><td>'+p[0]+'</td><td class="n">'+p[1].toLocaleString()+'</td></tr>'});
+  return s+'<tr class="t"><td>Grand Total</td><td class="n">'+total.toLocaleString()+'</td></tr></table></div>';
+}
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
+$("gz").addEventListener("click",async function(){
+  if(!S.b)return;
+  if(!window.CompressionStream){$("msg").textContent="This browser cannot compress files. Please use the latest Chrome or Edge.";return}
+  $("gz").disabled=true;$("msg").textContent="Making small copy, please wait…";
+  try{
+    var blob=await new Response(S.b.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=S.b.name.replace(/\.csv$/i,"")+".csv.gz";
+    document.body.appendChild(a);a.click();a.remove();
+    $("msg").textContent="Small copy ready: "+(blob.size/1048576).toFixed(1)+" MB (all data kept)";
+  }catch(e){$("msg").textContent="Error: "+e.message}
+  $("gz").disabled=false;
+});
+function parseQ(l){var o=[],c="",q=false,i,ch;for(i=0;i<l.length;i++){ch=l[i];if(q){if(ch==='"'){if(l[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===","){o.push(c);c=""}else c+=ch}o.push(c);return o}
+async function scanCsv(file,onHead,onRow,onProg){
+  var rd=file.stream().getReader(),dec=new TextDecoder("utf-8"),carry="",pend="",hdr=false,done=0,n=0;
+  function handle(line){
+    if(line.charCodeAt(line.length-1)===13)line=line.slice(0,-1);
+    if(line===""&&!pend)return;
+    if(pend){line=pend+"\n"+line;pend=""}
+    var cells;
+    if(line.indexOf('"')>=0){var q=0,i;for(i=0;i<line.length;i++)if(line.charCodeAt(i)===34)q++;if(q%2){pend=line;return}cells=parseQ(line)}else cells=line.split(",");
+    if(!hdr){hdr=true;cells[0]=cells[0].replace(/^\uFEFF/,"");onHead(cells.map(norm));return}
+    onRow(cells);
+  }
+  for(;;){
+    var x=await rd.read();if(x.done)break;done+=x.value.length;
+    var t=carry+dec.decode(x.value,{stream:true}),ls=t.split("\n");carry=ls.pop();
+    for(var k=0;k<ls.length;k++)handle(ls[k]);
+    if(++n%20===0){onProg(Math.round(done*100/file.size));await new Promise(function(r){setTimeout(r,0)})}
+  }
+  carry+=dec.decode();if(carry)handle(carry);
+}
+$("go").addEventListener("click",function(){
+  $("go").disabled=true;$("msg").textContent="Working…";
+  setTimeout(async function(){
+    var map={},i,r;
+    for(i=0;i<S.a.length;i++){r=S.a[i];map[String(col(r,"awb_number")).trim()]=remark(col(r,"current_location"),col(r,"item_status"),col(r,"manifest_status"))}
+    var cnt={},city={},miss=0,ia=-1,ic=-1,rows=0;
+    try{
+      await scanCsv(S.b,function(h){
+        ia=h.indexOf("awb_number");ic=h.indexOf("origin_city");
+        if(ia<0||ic<0)throw new Error("Columns awb_number and origin_city were not found in the CSV header");
+      },function(x){
+        var a=(x[ia]||"").trim();if(!a)return;
+        rows++;
+        var m=map[a];if(m===undefined){m="Not in Status file";miss++}
+        cnt[m]=(cnt[m]||0)+1;
+        var c=(x[ic]||"").trim()||"(blank)";
+        (city[m]=city[m]||{})[c]=(city[m][c]||0)+1;
+      },function(p){$("msg").textContent="Reading base file… "+p+"%"});
+    }catch(e){$("msg").textContent="Error: "+e.message;$("go").disabled=false;return}
+    var order=["BRSNR","IN_TRANSIT","Manifested","Not connected from FM","RECEIVED_AT_DC","Not in Status file"];
+    var total=0,pairs=[];
+    order.forEach(function(k){if(cnt[k]){pairs.push([esc(k),cnt[k]]);total+=cnt[k]}});
+    var h='<div class="grid"><div class="card"><h3>Remarks Summary</h3>'+tbl("Remarks","Count",pairs,total)+'</div></div>';
+    h+='<div class="grid">';
+    ["BRSNR","IN_TRANSIT","Not connected from FM","RECEIVED_AT_DC"].forEach(function(k){
+      var o=city[k]||{},arr=Object.keys(o).map(function(c){return [esc(c),o[c]]}).sort(function(x,y){return y[1]-x[1]});
+      h+='<div class="card"><h3>'+k+'</h3><div class="scroll">'+tbl("origin_city","Count",arr,cnt[k]||0)+'</div></div>';
+    });
+    h+='</div>';
+    if(miss)h+='<p class="sub">'+miss.toLocaleString()+' AWBs from the base file were not found in the Status file.</p>';
+    $("out").innerHTML=h;$("go").disabled=false;$("msg").textContent="Done. "+rows.toLocaleString()+" rows checked";
+  },30);
+});
+</script>
+</body>
+</html>
