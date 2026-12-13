@@ -52,6 +52,12 @@ tr.t td{font-weight:800;background:var(--hd)}
 .kv{font-size:28px;font-weight:800;margin-top:8px}.ks{font-size:12px;color:var(--mut);margin-top:4px}
 textarea,input[type=number]{border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);padding:6px 8px;font:inherit}
 select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font-size:14px}
+#dcTable{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;align-items:start}
+#dcTable article{min-width:0;padding:10px}
+#dcTable label{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:bold;margin-bottom:6px}
+#dcTable select{width:53%;padding:5px}
+#dcTable td,#dcTable th{font-size:13px;padding:5px 6px;overflow-wrap:anywhere}
+#fmPanel[hidden],#dcPanel[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -68,17 +74,26 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div id="out"></div>
 </div>
 <div id="t2" hidden>
+<div class="tabs"><button class="tab on" id="fmTab">FM Planning &amp; Live</button><button class="tab" id="dcTab">DC Manager Pendency and Planning</button></div>
+<section id="dcPanel" hidden>
+<p class="sub">Upload only the DC Manager file here. Lane = Next Location. Volumetric shipments are included in their bag type totals.</p>
+<div class="up" id="dcInputs" style="max-width:680px"><div class="card"><h3>DC Manager Pendency and Planning</h3><input type="file" id="f6" accept=".csv,.xlsx,.xls"><div class="ok" id="o6"></div><button class="cp" id="g6" disabled style="margin:10px 0">Download small copy (.gz)</button><p class="sub">Use CSV for files above 150 MB. The compressed copy keeps all columns and rows.</p></div></div>
+<button id="dcRun" style="margin:16px 0">Generate DC Summary</button>
+<p id="dcMsg" role="status"></p>
+<div id="dcResult" class="card" hidden data-t="DC Manager Pendency and Planning" ><h3>DC Manager Pendency and Planning <button class="cp" id="dcCopy">Copy</button> <button class="ci" id="dcImg">Image</button></h3><div id="dcTable"></div></div>
+</section>
+<section id="fmPanel">
 <p class="sub">The FM to ODC data with Remarks comes automatically from the first tab. Upload the Mapping file to see the plan.</p>
 <div class="up">
 <div class="card"><h3>1. FM to ODC file with Remarks</h3><div class="ok" id="st2"></div></div>
-<div class="card"><h3>2. Mapping file (DC_name, Next Location)</h3><input type="file" id="f3" accept=".xlsx,.xls,.csv"><div class="ok" id="o3"></div></div>
+<div class="card"><h3>Mapping file (DC_name, Next Location)</h3><input type="file" id="f3" accept=".xlsx,.xls,.csv"><div class="ok" id="o3"></div></div>
 <div class="card"><h3>3. FM Planning data</h3><input type="file" id="f4" accept=".csv,.xlsx,.xls"><div class="ok" id="o4"></div><button class="cp" id="g4" disabled style="margin:8px 0 0">Download small copy (.gz)</button></div>
 <div class="card"><h3>4. FM Live Data</h3><input type="file" id="f5" accept=".csv,.xlsx,.xls"><div class="ok" id="o5"></div><button class="cp" id="g5" disabled style="margin:8px 0 0">Download small copy (.gz)</button></div>
 </div>
 <div style="margin-top:18px"><button id="gl">Generate FM Live Summary</button><span id="msg3" style="color:var(--mut);margin-left:10px"></span></div>
 <div class="card" style="margin-top:14px;max-width:680px"><h3>FM Hubs (copy and paste here)</h3><textarea id="hubs" rows="6" style="width:100%;box-sizing:border-box" placeholder="Paste FM hubs here, one hub per line"></textarea><div style="margin-top:10px">Percentage: <input type="number" id="pct" value="80" min="0" step="1" style="width:80px"> % <button id="rh" style="margin:0 0 0 12px">Run FM Hubs</button></div></div>
 <div class="side"><div class="col"><div id="rfw" hidden style="margin-bottom:10px"><label>Remarks filter: <select id="rf"></select></label> <label style="margin-left:18px">Volumetric multiplier: <select id="vm"><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></select></label></div><div id="out2"></div></div><div class="col"><div id="out3"></div></div></div>
-</div>
+</section></div>
 </main>
 <script>
 var S={a:null,b:null};
@@ -119,14 +134,12 @@ function remark(loc,B,C){
   if(oth&&(C==="in_transit"||C==="in_mm"))return "IN_TRANSIT";
   return "Manifested";
 }
-function tint(h,a){var n=parseInt(h.slice(1),16);return "rgba("+(n>>16)+","+((n>>8)&255)+","+(n&255)+","+a+")"}
 var RC={"BRSNR":"#7C3AED","IN_TRANSIT":"#2563EB","Manifested":"#D97706","Not connected from FM":"#DC2626","RECEIVED_AT_DC":"#16A34A","Not in Status file":"#6B7280"};
 function tbl(h1,h2,pairs,total,col,map){
-  var mx=0;pairs.forEach(function(p){if(p[1]>mx)mx=p[1]});
   var s='<div class="wrap"><table><tr><th>'+h1+'</th><th class="n">'+h2+'</th></tr>';
   pairs.forEach(function(p){
-    var c=map?(RC[p[0]]||"#6B7280"):(col||"#00735C"),w=mx?Math.round(p[1]*100/mx):0;
-    s+='<tr><td>'+(map?'<span class="dot" style="background:'+c+'"></span>':'')+p[0]+'</td><td class="n" style="background:linear-gradient(90deg,'+tint(c,.2)+' '+w+'%,transparent '+w+'%)">'+p[1].toLocaleString()+'</td></tr>';
+    var c=map?(RC[p[0]]||"#6B7280"):(col||"#00735C");
+    s+='<tr><td>'+(map?'<span class="dot" style="background:'+c+'"></span>':'')+p[0]+'</td><td class="n">'+p[1].toLocaleString()+'</td></tr>';
   });
   return s+'<tr class="t"><td>Grand Total</td><td class="n">'+total.toLocaleString()+'</td></tr></table></div>';
 }
@@ -187,7 +200,7 @@ $("tb2").addEventListener("click",function(){showTab(2)});
 $("rf").addEventListener("change",function(){render2()});
 $("vm").addEventListener("change",function(){render2()});
 $("f3").addEventListener("change",function(){
-  var f=this.files[0];if(!f)return;$("o3").textContent="Reading file…";
+  MAP=null;clearDC();var f=this.files[0];if(!f)return;$("o3").textContent="Reading file…";
   var r=new FileReader();
   r.onload=function(){setTimeout(function(){
     try{
@@ -283,16 +296,112 @@ async function eachRow(B,keys,cb,prog){
     m=ix.indexOf(-1);if(m>=0)throw new Error("Column not found: "+keys[m]);
   },function(x){cb(ix.map(function(i){return (x[i]||"").trim()}))},prog);
 }
+bigBox("f6","o6","g6","dc");
+function planningTab(dc){
+ $("dcPanel").hidden=!dc;$("fmPanel").hidden=dc;
+ $("dcTab").classList.toggle("on",dc);$("fmTab").classList.toggle("on",!dc);
+}
+$("dcTab").onclick=()=>planningTab(true);
+$("fmTab").onclick=()=>planningTab(false);
+function clearDC(){$("dcResult").hidden=true;$("dcMsg").textContent=""}
+$("f6").addEventListener("change",clearDC);
+let dcGroups=[];
+function dcPivot(bag,vol){
+ const sums=new Map();let total=0;
+ for(const g of dcGroups){
+  if((bag&&bag!==g.bag)||(vol&&vol!==g.vol))continue;
+  sums.set(g.lane,(sums.get(g.lane)||0)+g.qty);total+=g.qty;
+ }
+ return {total,rows:[...sums].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))};
+}
+function dcCards(){
+ const host=$("dcTable");host.replaceChildren();
+ for(const [bag,vol,color] of [["","Volumetric","#bb7900"],["FWD","","#00735c"],["REV/MIX","","#3263ae"]]){
+  const card=document.createElement("article");card.className="card";card.style.borderTop="4px solid "+color;
+  card.innerHTML='<label>Bag_Type <select></select></label><label>Volumetric_flag <select></select></label><label>Multiplier <select></select></label><div></div>';
+  const [b,v,m]=card.querySelectorAll("select");
+  for(let i=1;i<=4;i++)m.add(new Option(i+"x",String(i)));
+  m.onchange=draw;
+  for(const [sel,key,start] of [[b,"bag",bag],[v,"vol",vol]]){
+   sel.add(new Option("(ALL)",""));
+   for(const x of [...new Set(dcGroups.map(g=>g[key]).concat(start))].filter(Boolean).sort())sel.add(new Option(x,x));
+   sel.value=start;sel.onchange=draw;
+  }
+  function draw(){
+   const active=v.value==="Volumetric";
+   m.parentElement.style.display=active?"flex":"none";
+   if(!active)m.value="1";
+   const factor=Number(m.value);
+   const {rows,total}=dcPivot(b.value,v.value);
+   card.dataset.t="Bag_Type: "+(b.value||"ALL")+" | Volumetric_flag: "+(v.value||"ALL")+(active?" "+factor+"x":"");
+   card.querySelector("div").innerHTML=tbl("Lane","Count",rows.map(([k,n])=>[esc(k),n*factor]),total*factor,color);
+  }
+  draw();host.append(card);
+ }
+}
+$("dcCopy").onclick=function(){doCopy([...$("dcTable").children],this,"Copy")};
+$("dcImg").onclick=function(){doImg($("dcResult"),this,"Image","DC-Manager-Pendency")};
+$("dcRun").onclick=async function(){
+ clearDC();
+ const msg=$("dcMsg"),file=BIG.dc,lookup=MAP;
+ if(!lookup||!file){msg.textContent="Upload the Mapping file in FM Planning & Live first.";if(lookup)msg.textContent="Please load the DC Manager file.";return}
+ const groups=new Map();let shipments=0,missing=0,invalid=0,unmapped=0;
+ this.disabled=$("f3").disabled=$("f6").disabled=true;
+ try{
+  if(!file.rows)throw Error("No data rows found.");
+  await eachRow(file,["manifest_destination_dc","Bag_Type","Volumetric_flag","Shipment_count"],([dc,b,f,s])=>{
+   const dest=lookup[norm(dc)],lane=dest||"#N/A";
+   const bag=b.toUpperCase().replace(/\s*\/\s*/g,"/")||"(blank)";
+   const vol=["yes","volumetric","1","true"].includes(norm(f))?"Volumetric":["no","nonvolumetric","0","false"].includes(nk(f))?"Non-Volumetric":f||"(blank)";
+   const qty=Number(s.replace(/,/g,""));
+   if(!Number.isFinite(qty)){invalid++;return}
+   if(!dest){missing+=qty;unmapped++}
+   shipments+=qty;
+   const key=JSON.stringify([lane,bag,vol]);
+   if(!groups.has(key))groups.set(key,{lane,bag,vol,qty:0});
+   groups.get(key).qty+=qty;
+  },p=>msg.textContent="Mapping destinations… "+p+"%");
+  dcGroups=[...groups.values()];dcCards();
+  msg.textContent=shipments.toLocaleString()+" shipments across all bags · "+unmapped.toLocaleString()+" unmapped rows ("+missing.toLocaleString()+" shipments in #N/A)"+(invalid?" · "+invalid+" invalid Shipment_count rows excluded":"");
+  $("dcResult").hidden=false;
+ }catch(e){msg.textContent=e.message}
+ finally{this.disabled=$("f3").disabled=$("f6").disabled=false}
+};
+let missingLive=null;
+async function exportNA(snapshot,link){
+ const {records}=snapshot;
+ if(link.dataset.busy)return;
+ link.dataset.busy="1";
+ const parts=["\uFEFF"];let buffer="";
+ function quote(value){
+  let s=String(value??"");
+  if(/^[\s]*[=+@-]/.test(s))s="'"+s;
+  return '"'+s.replace(/"/g,'""')+'"';
+ }
+ function line(cells){
+  buffer+=cells.map(quote).join(",")+"\r\n";
+  if(buffer.length>1048576){parts.push(buffer);buffer=""}
+ }
+ try{
+  line(["awb_number"]);
+  for(const awb of records)line([awb]);
+  parts.push(buffer);
+  const url=URL.createObjectURL(new Blob(parts,{type:"text/csv;charset=utf-8"}));
+  const a=document.createElement("a");a.href=url;a.download="FM-Live-NA-AWB.csv";document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }catch(e){$("msg3").textContent="Download failed: "+e.message}
+ finally{link.textContent="Download AWBs ↓";delete link.dataset.busy}
+}
 var HA=null,STAT="",OPEN={};
 function renderLive(){
   if(!HA)return;
   var set=new Set(($("hubs").value||"").split(/[\r\n\t,]+/).map(function(x){return x.trim().toLowerCase()}).filter(Boolean));
   var G={"ONE_NCR FM HUB":new Map(),"NCR Bilaspur DC":new Map()},mc=0;
-  HA.forEach(function(m,hub){var hit=set.has(hub);if(hit)mc++;var gm=hit?G["ONE_NCR FM HUB"]:G["NCR Bilaspur DC"];m.forEach(function(c,nl){gm.set(nl,(gm.get(nl)||0)+c)})});
+  HA.forEach(function(m,hub){var hit=set.has(hub);if(hit)mc++;var gm=hit?G["ONE_NCR FM HUB"]:G["NCR Bilaspur DC"];m.forEach(function(c,nl){if(nl==="#N/A")return;gm.set(nl,(gm.get(nl)||0)+c)})});
   var pv=parseFloat($("pct").value);if(isNaN(pv))pv=80;
   var pc=function(n){return Math.round(n*pv/100)};
   var gs=Object.keys(G).map(function(name){var items=Array.from(G[name]).sort(function(a,b){return b[1]-a[1]}),t=0;items.forEach(function(it){t+=it[1]});return {name:name,items:items,t:t}}).filter(function(x){return x.t>0}).sort(function(a,b){return b.t-a.t});
-  var gt=0;gs.forEach(function(x){gt+=x.t});
+  var snapshot=missingLive,na=snapshot.records.length,gt=na;gs.forEach(function(x){gt+=x.t});
   var L=function(n){return n.toLocaleString()};
   var allOpen=gs.length>0&&gs.every(function(x){return OPEN[x.name]});
   var h='<p class="sub" style="margin-top:12px">'+STAT+' | Pasted hubs: '+set.size.toLocaleString()+' | Hubs matched in FM Live: '+mc.toLocaleString()+'</p>';
@@ -302,8 +411,10 @@ function renderLive(){
     h+='<tr class="grp"><td><button class="pm" data-g="'+i+'">'+(op?"\u2212":"+")+'</button><span class="dot" style="background:'+(x.name==="ONE_NCR FM HUB"?"#F59E0B":"#00735C")+'"></span><span>'+esc(x.name)+'</span></td><td></td><td class="n">'+L(x.t)+'</td><td class="n">'+L(pc(x.t))+'</td></tr>';
     x.items.forEach(function(it){h+='<tr class="d" data-g="'+i+'"'+(op?'':' hidden')+'><td></td><td>'+esc(it[0])+'</td><td class="n">'+L(it[1])+'</td><td class="n">'+L(pc(it[1]))+'</td></tr>'});
   });
+  h+='<tr class="grp" id="naRow" '+(na?'style="cursor:pointer;color:#985300"':'')+'><td><span class="dot" style="background:#cf6514"></span>#N/A</td><td>'+(na?'<button type="button" class="cp" id="naCSV">Download AWBs ↓</button>':'')+'</td><td class="n">'+L(na)+'</td><td class="n">'+L(pc(na))+'</td></tr>';
   h+='<tr class="t"><td>Grand Total</td><td></td><td class="n">'+L(gt)+'</td><td class="n">'+L(pc(gt))+'</td></tr></table></div></div>';
   $("out3").innerHTML=h;
+  if(na)$("naRow").onclick=()=>exportNA(snapshot,$("naCSV"));
   var cd=document.querySelector("#out3 .card");
   cd.querySelector(".cp").onclick=function(){doCopy([cd],this,"Copy")};
   cd.querySelector(".ci").onclick=function(){doImg(cd,this,"Image","FM-Live-Summary")};
@@ -318,13 +429,18 @@ async function runLive(){
   if(!hk){o.textContent="Error: column hub (or FM HUB) was not found in FM Live Data";return}
   $("gl").disabled=true;
   try{
-    var live=[],hb=[],set=new Set();
-    await eachRow(L,["awb_number",hk],function(v){var a=v[0].toLowerCase();if(a){live.push(a);hb.push(v[1].toLowerCase());set.add(a)}},function(p){o.textContent="Reading FM Live Data\u2026 "+p+"%"});
+    var live=[],hb=[],set=new Set(),records=[];
+    await eachRow(L,["awb_number",hk],function(v){var a=v[0].toLowerCase();if(a){live.push(v[0]);hb.push(v[1].toLowerCase());set.add(a)}},function(p){o.textContent="Reading FM Live Data\u2026 "+p+"%"});
     var pm=new Map();
     await eachRow(P,["awb_number","Destination_dc"],function(v){var a=v[0].toLowerCase();if(set.has(a)&&!pm.has(a))pm.set(a,v[1])},function(p){o.textContent="Reading FM Planning data\u2026 "+p+"%"});
     var ha=new Map(),found=0;
-    live.forEach(function(a,i){var d=pm.get(a),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}var hh=hb[i],m=ha.get(hh);if(!m){m=new Map();ha.set(hh,m)}m.set(nl,(m.get(nl)||0)+1)});
-    HA=ha;
+    live.forEach(function(a,i){var d=pm.get(a.toLowerCase()),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}var hh=hb[i],m=ha.get(hh);
+    if(norm(nl)==="#n/a"||norm(d)==="#n/a"){
+      nl="#N/A";
+      records.push(a);
+    }
+    if(!m){m=new Map();ha.set(hh,m)}m.set(nl,(m.get(nl)||0)+1)});
+    HA=ha;missingLive={records};
     STAT="FM Live rows: "+live.length.toLocaleString()+" | Destination_dc found in FM Planning data: "+found.toLocaleString()+" | Not found: "+(live.length-found).toLocaleString();
     renderLive();
     o.textContent="Done";
@@ -343,7 +459,7 @@ async function scanCsv(file,onHead,onRow,onProg){
     if(pend){line=pend+"\n"+line;pend=""}
     var cells;
     if(line.indexOf('"')>=0){var q=0,i;for(i=0;i<line.length;i++)if(line.charCodeAt(i)===34)q++;if(q%2){pend=line;return}cells=parseQ(line)}else cells=line.split(",");
-    if(!hdr){hdr=true;cells[0]=cells[0].replace(/^\uFEFF/,"");onHead(cells.map(norm));return}
+    if(!hdr){hdr=true;cells[0]=cells[0].replace(/^\uFEFF/,"");onHead(cells.map(norm),cells);return}
     onRow(cells);
   }
   for(;;){
