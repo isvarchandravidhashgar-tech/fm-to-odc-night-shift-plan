@@ -77,7 +77,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 </div>
 <div style="margin-top:18px"><button id="gl">Generate FM Live Summary</button><span id="msg3" style="color:var(--mut);margin-left:10px"></span></div>
 <div class="card" style="margin-top:14px;max-width:680px"><h3>FM Hubs (copy and paste here)</h3><textarea id="hubs" rows="6" style="width:100%;box-sizing:border-box" placeholder="Paste FM hubs here, one hub per line"></textarea><div style="margin-top:10px">Percentage: <input type="number" id="pct" value="80" min="0" step="1" style="width:80px"> % <button id="rh" style="margin:0 0 0 12px">Run FM Hubs</button></div></div>
-<div class="side"><div class="col"><div id="rfw" hidden style="margin-bottom:10px"><label>Remarks filter: <select id="rf"></select></label></div><div id="out2"></div></div><div class="col"><div id="out3"></div></div></div>
+<div class="side"><div class="col"><div id="rfw" hidden style="margin-bottom:10px"><label>Remarks filter: <select id="rf"></select></label> <label style="margin-left:18px">Volumetric multiplier: <select id="vm"><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></select></label></div><div id="out2"></div></div><div class="col"><div id="out3"></div></div></div>
 </div>
 </main>
 <script>
@@ -185,6 +185,7 @@ function showTab(n){$("t1").hidden=n!==1;$("t2").hidden=n!==2;$("tb1").className
 $("tb1").addEventListener("click",function(){showTab(1)});
 $("tb2").addEventListener("click",function(){showTab(2)});
 $("rf").addEventListener("change",function(){render2()});
+$("vm").addEventListener("change",function(){render2()});
 $("f3").addEventListener("change",function(){
   var f=this.files[0];if(!f)return;$("o3").textContent="Reading file…";
   var r=new FileReader();
@@ -213,7 +214,8 @@ function render2(){
   var names=["ALL"].concat(Object.keys(rem).sort());
   if(names.indexOf(cur)<0)cur="ALL";
   rf.innerHTML=names.map(function(n){return "<option>"+esc(n)+"</option>"}).join("");rf.value=cur;$("rfw").hidden=false;
-  var rw={},vols={};
+  var rw={},vols={},mult=+$("vm").value||1;
+  var mv=function(v,c){return /^yes$/i.test(v)?c*mult:c};
   for(k in AGG.data){
     p=k.split("\u0001");if(cur!=="ALL"&&p[0]!==cur)continue;
     var nl=MAP[p[1].toLowerCase()]||"(blank)",v=p[2]||"(blank)";
@@ -221,11 +223,11 @@ function render2(){
   }
   var rk=function(x){x=x.toLowerCase();return x==="no"?0:x==="yes"?1:2};
   var vc=Object.keys(vols).sort(function(a,b){return rk(a)-rk(b)||(a<b?-1:1)});
-  var list=Object.keys(rw).map(function(n){var t=0;vc.forEach(function(v){t+=rw[n][v]||0});return [n,t]}).sort(function(a,b){return b[1]-a[1]});
-  var h='<div class="card" data-t="FM to ODC Upstream Planning Summary - Remarks '+esc(cur)+'" style="margin-top:12px;max-width:640px"><h3>FM to ODC Upstream Planning Summary (Remarks: '+esc(cur)+') <button class="cp">Copy</button> <button class="ci">Image</button></h3><div class="wrap"><table><tr><th>Next_location</th>'+vc.map(function(v){return '<th class="n '+(/^yes$/i.test(v)?'vol':/^no$/i.test(v)?'nvol':'')+'">'+esc(vl(v))+'</th>'}).join("")+'<th class="n">Grand Total</th></tr>';
+  var list=Object.keys(rw).map(function(n){var t=0;vc.forEach(function(v){t+=mv(v,rw[n][v]||0)});return [n,t]}).sort(function(a,b){return b[1]-a[1]});
+  var h='<div class="card" data-t="FM to ODC Upstream Planning Summary - Remarks '+esc(cur)+'" style="margin-top:12px;max-width:640px"><h3>FM to ODC Upstream Planning Summary (Remarks: '+esc(cur)+')'+(mult>1?' \u00b7 Volumetric '+mult+'x':'')+' <button class="cp">Copy</button> <button class="ci">Image</button></h3><div class="wrap"><table><tr><th>Next_location</th>'+vc.map(function(v){return '<th class="n '+(/^yes$/i.test(v)?'vol':/^no$/i.test(v)?'nvol':'')+'">'+esc(vl(v))+(mult>1&&/^yes$/i.test(v)?' ('+mult+'x)':'')+'</th>'}).join("")+'<th class="n">Grand Total</th></tr>';
   var cs={},gt=0;vc.forEach(function(v){cs[v]=0});
   list.forEach(function(it){
-    h+='<tr><td>'+esc(it[0])+'</td>'+vc.map(function(v){var c=rw[it[0]][v]||0;cs[v]+=c;return '<td class="n">'+c.toLocaleString()+'</td>'}).join("")+'<td class="n">'+it[1].toLocaleString()+'</td></tr>';gt+=it[1];
+    h+='<tr><td>'+esc(it[0])+'</td>'+vc.map(function(v){var c=mv(v,rw[it[0]][v]||0);cs[v]+=c;return '<td class="n">'+c.toLocaleString()+'</td>'}).join("")+'<td class="n">'+it[1].toLocaleString()+'</td></tr>';gt+=it[1];
   });
   h+='<tr class="t"><td>Grand Total</td>'+vc.map(function(v){return '<td class="n">'+cs[v].toLocaleString()+'</td>'}).join("")+'<td class="n">'+gt.toLocaleString()+'</td></tr></table></div></div>';
   $("out2").innerHTML=h;
