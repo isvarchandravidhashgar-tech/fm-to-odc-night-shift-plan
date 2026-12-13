@@ -24,7 +24,9 @@ button{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:10px 1
 button:disabled{opacity:.45;cursor:not-allowed}
 #msg{color:var(--mut);margin-left:10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:12px}
-.cp,.ci{margin:0 0 0 8px;padding:3px 10px;font-size:12px}.grid{align-items:start}
+.cp,.ci{margin:0 0 0 8px;padding:3px 10px;font-size:12px}
+.tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}.tab{background:var(--card);color:var(--tx);border:1px solid var(--bd);margin:0}.tab.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font-size:14px}.grid{align-items:start}
 table{border-collapse:collapse;width:100%}
 th,td{padding:6px 10px;border-bottom:1px solid var(--bd);text-align:left}
 th{background:var(--hd)}
@@ -36,6 +38,8 @@ tr.t td{font-weight:700;background:var(--hd)}
 <body>
 <main>
 <h1>FM to ODC Night Shift Plan and Upstream Planning</h1>
+<div class="tabs"><button class="tab on" id="tb1">FM to ODC Night Shift Plan</button><button class="tab" id="tb2">Upstream Planning</button></div>
+<div id="t1">
 <p class="sub">Upload the Current Status file (Excel) and the FM to ODC base file (CSV), then click Generate Summary. The big CSV is read in small parts, so every row is counted without hanging the browser. Everything runs in your browser.</p>
 <div class="up">
 <div class="card"><h3>1. Current Status file</h3><input type="file" id="f1" accept=".xlsx,.xls,.csv"><div class="ok" id="o1"></div></div>
@@ -43,6 +47,16 @@ tr.t td{font-weight:700;background:var(--hd)}
 </div>
 <button id="go" disabled>Generate Summary</button> <button id="gz" disabled>Download small copy (.csv.gz)</button><span id="msg"></span>
 <div id="out"></div>
+</div>
+<div id="t2" hidden>
+<p class="sub">The FM to ODC data with Remarks comes automatically from the first tab. Upload the Mapping file to see the plan.</p>
+<div class="up">
+<div class="card"><h3>1. FM to ODC file with Remarks</h3><div class="ok" id="st2"></div></div>
+<div class="card"><h3>2. Mapping file (DC_name, Next Location)</h3><input type="file" id="f3" accept=".xlsx,.xls,.csv"><div class="ok" id="o3"></div></div>
+</div>
+<div id="rfw" hidden style="margin-top:14px"><label>Remarks filter: <select id="rf"></select></label></div>
+<div id="out2"></div>
+</div>
 </main>
 <script>
 var S={a:null,b:null};
@@ -137,6 +151,59 @@ function wire(){
   [].forEach.call(document.querySelectorAll("#out .cp"),function(b){b.addEventListener("click",function(){doCopy([b.closest(".card")],b,"Copy")})});
   $("cpall").addEventListener("click",function(){doCopy(cards,$("cpall"),"Copy Full Summary")});
 }
+var AGG=null,MAP=null;
+function nk(s){return String(s==null?"":s).toLowerCase().replace(/[^a-z0-9]/g,"")}
+function showTab(n){$("t1").hidden=n!==1;$("t2").hidden=n!==2;$("tb1").className=n===1?"tab on":"tab";$("tb2").className=n===2?"tab on":"tab";if(n===2)render2()}
+$("tb1").addEventListener("click",function(){showTab(1)});
+$("tb2").addEventListener("click",function(){showTab(2)});
+$("rf").addEventListener("change",function(){render2()});
+$("f3").addEventListener("change",function(){
+  var f=this.files[0];if(!f)return;$("o3").textContent="Reading file…";
+  var r=new FileReader();
+  r.onload=function(){setTimeout(function(){
+    try{
+      var wb=XLSX.read(new Uint8Array(r.result),{type:"array"}),m=null,i;
+      for(i=0;i<wb.SheetNames.length&&!m;i++){
+        var js=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[i]],{defval:""});if(!js.length)continue;
+        var ks=Object.keys(js[0]),a=ks.filter(function(k){return nk(k)==="dcname"})[0],b=ks.filter(function(k){return nk(k)==="nextlocation"})[0];
+        if(a&&b){m=Object.create(null);js.forEach(function(x){var k=String(x[a]).trim().toLowerCase();if(k&&!(k in m))m[k]=String(x[b]).trim()})}
+      }
+      if(!m){MAP=null;$("o3").textContent="Columns DC_name and Next Location were not found"}
+      else{MAP=m;$("o3").textContent="Loaded "+Object.keys(m).length.toLocaleString()+" DC names"}
+    }catch(e){MAP=null;$("o3").textContent="Could not read this file"}
+    render2();
+  },30)};
+  r.readAsArrayBuffer(f);
+});
+function render2(){
+  var ready=AGG&&!AGG.nodest;
+  $("st2").textContent=!AGG?"Not ready. Please run Generate Summary in the first tab.":AGG.nodest?"Columns destination_dc and volumetric_flag were not found in the FM to ODC file.":"Ready: "+AGG.rows.toLocaleString()+" rows with Remarks";
+  if(!ready||!MAP){$("out2").innerHTML=ready?'<p class="sub">Now upload the Mapping file.</p>':"";$("rfw").hidden=true;return}
+  var rf=$("rf"),cur=rf.value||"ALL",rem={},k,p;
+  for(k in AGG.data){rem[k.split("\u0001")[0]]=1}
+  var names=["ALL"].concat(Object.keys(rem).sort());
+  if(names.indexOf(cur)<0)cur="ALL";
+  rf.innerHTML=names.map(function(n){return "<option>"+esc(n)+"</option>"}).join("");rf.value=cur;$("rfw").hidden=false;
+  var rw={},vols={};
+  for(k in AGG.data){
+    p=k.split("\u0001");if(cur!=="ALL"&&p[0]!==cur)continue;
+    var nl=MAP[p[1].toLowerCase()]||"(blank)",v=p[2]||"(blank)";
+    (rw[nl]=rw[nl]||{})[v]=(rw[nl][v]||0)+AGG.data[k];vols[v]=1;
+  }
+  var rk=function(x){x=x.toLowerCase();return x==="no"?0:x==="yes"?1:2};
+  var vc=Object.keys(vols).sort(function(a,b){return rk(a)-rk(b)||(a<b?-1:1)});
+  var list=Object.keys(rw).map(function(n){var t=0;vc.forEach(function(v){t+=rw[n][v]||0});return [n,t]}).sort(function(a,b){return b[1]-a[1]});
+  var h='<div class="card" data-t="Upstream Planning - Remarks '+esc(cur)+'" style="margin-top:12px;max-width:640px"><h3>Upstream Planning (Remarks: '+esc(cur)+') <button class="cp">Copy</button> <button class="ci">Image</button></h3><div class="wrap"><table><tr><th>Next_location</th>'+vc.map(function(v){return '<th class="n">'+esc(v)+'</th>'}).join("")+'<th class="n">Grand Total</th></tr>';
+  var cs={},gt=0;vc.forEach(function(v){cs[v]=0});
+  list.forEach(function(it){
+    h+='<tr><td>'+esc(it[0])+'</td>'+vc.map(function(v){var c=rw[it[0]][v]||0;cs[v]+=c;return '<td class="n">'+c.toLocaleString()+'</td>'}).join("")+'<td class="n">'+it[1].toLocaleString()+'</td></tr>';gt+=it[1];
+  });
+  h+='<tr class="t"><td>Grand Total</td>'+vc.map(function(v){return '<td class="n">'+cs[v].toLocaleString()+'</td>'}).join("")+'<td class="n">'+gt.toLocaleString()+'</td></tr></table></div></div>';
+  $("out2").innerHTML=h;
+  var cd=document.querySelector("#out2 .card");
+  cd.querySelector(".cp").onclick=function(){doCopy([cd],this,"Copy")};
+  cd.querySelector(".ci").onclick=function(){doImg(cd,this,"Image","FM-ODC-Upstream-Planning")};
+}
 function parseQ(l){var o=[],c="",q=false,i,ch;for(i=0;i<l.length;i++){ch=l[i];if(q){if(ch==='"'){if(l[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===","){o.push(c);c=""}else c+=ch}o.push(c);return o}
 async function scanCsv(file,onHead,onRow,onProg){
   var rd=file.stream().getReader(),dec=new TextDecoder("utf-8"),carry="",pend="",hdr=false,done=0,n=0;
@@ -162,16 +229,17 @@ $("go").addEventListener("click",function(){
   setTimeout(async function(){
     var map={},i,r;
     for(i=0;i<S.a.length;i++){r=S.a[i];map[String(col(r,"awb_number")).trim()]=remark(col(r,"current_location"),col(r,"item_status"),col(r,"manifest_status"))}
-    var cnt={},city={},miss=0,ia=-1,ic=-1,rows=0;
+    var cnt={},city={},miss=0,ia=-1,ic=-1,rows=0,da=-1,va=-1,AG={};
     try{
       await scanCsv(S.b,function(h){
-        ia=h.indexOf("awb_number");ic=h.indexOf("origin_city");
+        ia=h.indexOf("awb_number");ic=h.indexOf("origin_city");da=h.indexOf("destination_dc");if(da<0)da=h.indexOf("destination_dc_correct");va=h.indexOf("volumetric_flag");
         if(ia<0||ic<0)throw new Error("Columns awb_number and origin_city were not found in the CSV header");
       },function(x){
         var a=(x[ia]||"").trim();if(!a)return;
         rows++;
         var m=map[a];if(m===undefined){m="Not in Status file";miss++}
         cnt[m]=(cnt[m]||0)+1;
+        if(da>=0&&va>=0){var gk=m+"\u0001"+(x[da]||"").trim()+"\u0001"+(x[va]||"").trim();AG[gk]=(AG[gk]||0)+1}
         var c=(x[ic]||"").trim()||"(blank)";
         (city[m]=city[m]||{})[c]=(city[m][c]||0)+1;
       },function(p){$("msg").textContent="Reading base file… "+p+"%"});
@@ -187,7 +255,7 @@ $("go").addEventListener("click",function(){
     });
     h+='</div>';
     if(miss)h+='<p class="sub">'+miss.toLocaleString()+' AWBs from the base file were not found in the Status file.</p>';
-    $("out").innerHTML=h;wire();$("go").disabled=false;$("msg").textContent="Done. "+rows.toLocaleString()+" rows checked";
+    $("out").innerHTML=h;wire();AGG={rows:rows,nodest:(da<0||va<0),data:AG};render2();$("go").disabled=false;$("msg").textContent="Done. "+rows.toLocaleString()+" rows checked";
   },30);
 });
 </script>
