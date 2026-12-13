@@ -58,6 +58,8 @@ tr.t td{font-weight:700;background:var(--hd)}
 </div>
 <div id="rfw" hidden style="margin-top:14px"><label>Remarks filter: <select id="rf"></select></label></div>
 <div id="out2"></div>
+<div style="margin-top:18px"><button id="gl">Generate FM Live Plan</button><span id="msg3" style="color:var(--mut);margin-left:10px"></span></div>
+<div id="out3"></div>
 </div>
 </main>
 <script>
@@ -240,6 +242,45 @@ function bigBox(fid,oid,gid,key){
   $(gid).addEventListener("click",function(){if(BIG[key])gzFile(BIG[key].file,$(gid),"Download small copy (.gz)")});
 }
 bigBox("f4","o4","g4","plan");bigBox("f5","o5","g5","live");
+async function eachRow(B,keys,cb,prog){
+  var ix=[],m;
+  if(B.data){
+    var ks=B.data.length?Object.keys(B.data[0]):[];
+    ix=keys.map(function(k){return ks.filter(function(x){return nk(x)===nk(k)})[0]});
+    m=ix.indexOf(undefined);if(m>=0)throw new Error("Column not found: "+keys[m]);
+    B.data.forEach(function(r){cb(ix.map(function(c){return String(r[c]).trim()}))});
+    return;
+  }
+  await scanCsv(B.file,function(h){
+    var hn=h.map(nk);ix=keys.map(function(k){return hn.indexOf(nk(k))});
+    m=ix.indexOf(-1);if(m>=0)throw new Error("Column not found: "+keys[m]);
+  },function(x){cb(ix.map(function(i){return (x[i]||"").trim()}))},prog);
+}
+async function runLive(){
+  var L=BIG.live,P=BIG.plan,o=$("msg3");
+  if(!L||!P||!MAP){o.textContent="Please upload the Mapping file, FM Planning data and FM Live Data first.";return}
+  $("gl").disabled=true;
+  try{
+    var live=[],set=new Set();
+    await eachRow(L,["awb_number"],function(v){var a=v[0].toLowerCase();if(a){live.push(a);set.add(a)}},function(p){o.textContent="Reading FM Live Data… "+p+"%"});
+    var pm=new Map();
+    await eachRow(P,["awb_number","Destination_dc"],function(v){var a=v[0].toLowerCase();if(set.has(a)&&!pm.has(a))pm.set(a,v[1])},function(p){o.textContent="Reading FM Planning data… "+p+"%"});
+    var cnt=new Map(),found=0;
+    live.forEach(function(a){var d=pm.get(a),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}cnt.set(nl,(cnt.get(nl)||0)+1)});
+    var list=Array.from(cnt).sort(function(a,b){return b[1]-a[1]});
+    var h='<p class="sub" style="margin-top:12px">FM Live rows: '+live.length.toLocaleString()+' | Destination_dc found in FM Planning data: '+found.toLocaleString()+' | Not found: '+(live.length-found).toLocaleString()+'</p>';
+    h+='<div class="card" data-t="FM Live Plan - Next Location" style="max-width:420px"><h3>FM Live Plan <button class="cp">Copy</button> <button class="ci">Image</button></h3><div class="wrap"><table><tr><th>Next Location</th><th class="n">Count</th></tr>';
+    list.forEach(function(it){h+='<tr><td>'+esc(it[0])+'</td><td class="n">'+it[1].toLocaleString()+'</td></tr>'});
+    h+='<tr class="t"><td>Grand Total</td><td class="n">'+live.length.toLocaleString()+'</td></tr></table></div></div>';
+    $("out3").innerHTML=h;
+    var cd=document.querySelector("#out3 .card");
+    cd.querySelector(".cp").onclick=function(){doCopy([cd],this,"Copy")};
+    cd.querySelector(".ci").onclick=function(){doImg(cd,this,"Image","FM-Live-Plan")};
+    o.textContent="Done";
+  }catch(e){o.textContent="Error: "+e.message}
+  $("gl").disabled=false;
+}
+$("gl").addEventListener("click",runLive);
 function parseQ(l){var o=[],c="",q=false,i,ch;for(i=0;i<l.length;i++){ch=l[i];if(q){if(ch==='"'){if(l[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===","){o.push(c);c=""}else c+=ch}o.push(c);return o}
 async function scanCsv(file,onHead,onRow,onProg){
   var rd=file.stream().getReader(),dec=new TextDecoder("utf-8"),carry="",pend="",hdr=false,done=0,n=0;
