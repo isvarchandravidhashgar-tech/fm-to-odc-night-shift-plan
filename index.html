@@ -58,6 +58,9 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 #dcTable select{width:53%;padding:5px}
 #dcTable td,#dcTable th{font-size:13px;padding:5px 6px;overflow-wrap:anywhere}
 #fmPanel[hidden],#dcPanel[hidden]{display:none!important}
+@media(min-width:1240px){#fmPanel>.up{grid-template-columns:repeat(5,minmax(0,1fr))}}
+#fmPanel>.up .card{min-width:0;overflow-wrap:anywhere}
+#fmPanel input[type=file]{max-width:100%}
 </style>
 </head>
 <body>
@@ -74,19 +77,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div id="out"></div>
 </div>
 <div id="t2" hidden>
-<div class="tabs"><button class="tab on" id="fmTab">FM Planning &amp; Live</button><button class="tab" id="dcTab">DC Manager Pendency and Planning</button><button class="tab" id="pendingTab">#N/A Pending AWB File</button></div>
-<section id="pendingPanel" hidden>
-<div class="card" style="max-width:750px">
-<h3>#N/A Pending AWB File</h3>
-<p class="sub">Upload awb_number and Destination_dc. Use CSV for files above 150 MB. The mapping and FM files come from FM Planning &amp; Live.</p>
-<input type="file" id="f7" accept=".csv,.xlsx,.xls,.xlsb">
-<div id="o7" class="ok" role="status"></div>
-<button id="g7" class="cp" disabled>Download small copy (.gz)</button>
-<button id="clear7" class="cp">Remove file</button>
-<p><button id="apply7" disabled>Apply Pending AWBs</button> <button id="viewLive" class="cp">View FM Live Summary</button></p>
-<strong id="pMsg" role="status"></strong>
-<p class="sub">Only unresolved AWBs are checked. The first valid mapped destination per AWB is used. Replacing this file recalculates from the original FM data.</p>
-</div></section>
+<div class="tabs"><button class="tab on" id="fmTab">FM Planning &amp; Live</button><button class="tab" id="dcTab">DC Manager Pendency and Planning</button></div>
 <section id="dcPanel" hidden>
 <p class="sub">Upload only the DC Manager file here. Lane = Next Location. Volumetric shipments are included in their bag type totals.</p>
 <div class="up" id="dcInputs" style="max-width:680px"><div class="card"><h3>DC Manager Pendency and Planning</h3><input type="file" id="f6" accept=".csv,.xlsx,.xls"><div class="ok" id="o6"></div><button class="cp" id="g6" disabled style="margin:10px 0">Download small copy (.gz)</button><p class="sub">Use CSV for files above 150 MB. The compressed copy keeps all columns and rows.</p></div></div>
@@ -98,9 +89,16 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <p class="sub">The FM to ODC data with Remarks comes automatically from the first tab. Upload the Mapping file to see the plan.</p>
 <div class="up">
 <div class="card"><h3>1. FM to ODC file with Remarks</h3><div class="ok" id="st2"></div></div>
-<div class="card"><h3>Mapping file (DC_name, Next Location)</h3><input type="file" id="f3" accept=".xlsx,.xls,.csv"><div class="ok" id="o3"></div></div>
+<div class="card"><h3>2. Mapping file (DC_name, Next Location)</h3><input type="file" id="f3" accept=".xlsx,.xls,.csv"><div class="ok" id="o3"></div></div>
 <div class="card"><h3>3. FM Planning data</h3><input type="file" id="f4" accept=".csv,.xlsx,.xls"><div class="ok" id="o4"></div><button class="cp" id="g4" disabled style="margin:8px 0 0">Download small copy (.gz)</button></div>
 <div class="card"><h3>4. FM Live Data</h3><input type="file" id="f5" accept=".csv,.xlsx,.xls"><div class="ok" id="o5"></div><button class="cp" id="g5" disabled style="margin:8px 0 0">Download small copy (.gz)</button></div>
+<div class="card"><h3>5. #N/A Pending AWB File</h3>
+<input type="file" id="f7" accept=".csv,.xlsx,.xls,.xlsb">
+<div id="o7" class="ok" role="status"></div>
+<button id="g7" class="cp" style="margin:8px 0 0" disabled>Download small copy (.gz)</button>
+<button id="clear7" class="cp" disabled>Remove file</button>
+<p class="sub" style="margin:8px 0 0">Optional · awb_number and Destination_dc for unresolved AWBs only.</p>
+<div id="pMsg" class="ok" role="status"></div></div>
 </div>
 <div style="margin-top:18px"><button id="gl">Generate FM Live Summary</button><span id="msg3" style="color:var(--mut);margin-left:10px"></span></div>
 <div class="card" style="margin-top:14px;max-width:680px"><h3>FM Hubs (copy and paste here)</h3><textarea id="hubs" rows="6" style="width:100%;box-sizing:border-box" placeholder="Paste FM hubs here, one hub per line"></textarea><div style="margin-top:10px">Percentage: <input type="number" id="pct" value="80" min="0" step="1" style="width:80px"> % <button id="rh" style="margin:0 0 0 12px">Run FM Hubs</button></div></div>
@@ -310,17 +308,16 @@ async function eachRow(B,keys,cb,prog){
 }
 bigBox("f6","o6","g6","dc");
 function planningTab(tab){
- for(const name of ["fm","dc","pending"]){
+ for(const name of ["fm","dc"]){
   $(name+"Panel").hidden=name!==tab;
   $(name+"Tab").classList.toggle("on",name===tab);
  }
 }
-for(const name of ["fm","dc","pending"])$(name+"Tab").onclick=()=>planningTab(name);
-$("viewLive").onclick=()=>planningTab("fm");
+for(const name of ["fm","dc"])$(name+"Tab").onclick=()=>planningTab(name);
 let pending=null,loadingPending=false;
 function lockLive(busy){
  for(const id of ["gl","f3","f4","f5","f7","clear7"])$(id).disabled=busy;
- $("apply7").disabled=busy||!pending;
+ $("clear7").disabled=busy||!pending;
 }
 $("clear7").onclick=()=>{
  pending=null;$("f7").value="";$("g7").disabled=true;$("o7").textContent="";
@@ -351,7 +348,7 @@ $("f7").onchange=async function(){
   const mb=n=>n<1024?n+" bytes":n<1048576?(n/1024).toFixed(2)+" KB":(n/1048576).toFixed(2)+" MB";
   info.textContent=rows.toLocaleString()+" rows · "+mb(file.size)+(compressed?" → "+mb(compressed.size)+" (.gz)":" · Compression unavailable in this browser");
   $("g7").disabled=!compressed;
-  $("pMsg").textContent="Ready. Apply Pending AWBs to update FM Live Summary.";
+  $("pMsg").textContent="Ready. Click Generate FM Live Summary.";
  }catch(e){info.textContent=e.message;this.value=""}
  finally{loadingPending=false;lockLive(false)}
 };
@@ -359,7 +356,6 @@ $("g7").onclick=()=>{
  const a=document.createElement("a"),url=URL.createObjectURL(pending.compressed);
  a.href=url;a.download=pending.name+".gz";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 };
-$("apply7").onclick=()=>runLive();
 function clearDC(){$("dcResult").hidden=true;$("dcMsg").textContent=""}
 $("f6").addEventListener("change",clearDC);
 let dcGroups=[];
@@ -481,7 +477,7 @@ function renderLive(){
 }
 async function runLive(){
   if(loadingPending)return;
-  const o={set textContent(t){$("msg3").textContent=t;if(pending)$("pMsg").textContent=t}};
+  const o=$("msg3");$("pMsg").textContent="";
   var L=BIG.live,P=BIG.plan;
   if(!L||!P||!MAP){o.textContent="Please upload the Mapping file, FM Planning data and FM Live Data first.";return}
   var hn=(L.headers||[]).map(nk),hk=hn.indexOf("hub")>=0?"hub":(hn.indexOf("fmhub")>=0?"fm_hub":"");
@@ -516,7 +512,7 @@ async function runLive(){
     HA=ha;missingLive={records};
     const summary="Original #N/A: "+(records.length+fixed).toLocaleString()+" | Resolved: "+fixed.toLocaleString()+" | Remaining #N/A: "+records.length.toLocaleString();
     STAT="FM Live rows: "+live.length.toLocaleString()+" | "+summary;
-    renderLive();o.textContent=pending?summary:"Done";
+    renderLive();o.textContent="Done";
   }catch(e){o.textContent="Error: "+e.message}
   lockLive(false);
 }
