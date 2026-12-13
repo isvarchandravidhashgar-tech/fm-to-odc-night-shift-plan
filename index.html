@@ -52,6 +52,11 @@ tr.t td{font-weight:800;background:var(--hd)}
 .kv{font-size:28px;font-weight:800;margin-top:8px}.ks{font-size:12px;color:var(--mut);margin-top:4px}
 textarea,input[type=number]{border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);padding:6px 8px;font:inherit}
 select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font-size:14px}
+#dcTable{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;align-items:start}
+#dcTable article{min-width:0;padding:10px}
+#dcTable label{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:bold;margin-bottom:6px}
+#dcTable select{width:53%;padding:5px}
+#dcTable td,#dcTable th{font-size:13px;padding:5px 6px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -68,17 +73,26 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div id="out"></div>
 </div>
 <div id="t2" hidden>
+<div class="tabs"><button class="tab on" id="fmTab">FM Planning &amp; Live</button><button class="tab" id="dcTab">DC Manager Pendency and Planning</button></div>
+<section id="dcPanel" hidden>
+<p class="sub">Use the shared Mapping file. Lane is the Next Location matched against manifest_destination_dc. Each table sums Shipment_count. Volumetric shipments also appear in their bag type totals.</p>
+<div class="up" id="dcInputs"><div class="card"><h3>DC Manager Pendency and Planning</h3><input type="file" id="f6" accept=".csv,.xlsx,.xls"><div class="ok" id="o6"></div><button class="cp" id="g6" disabled style="margin:10px 0">Download small copy (.gz)</button><p class="sub">Use CSV for files above 150 MB. The compressed copy keeps all columns and rows.</p></div></div>
+<button id="dcRun" style="margin:16px 0">Generate DC Summary</button>
+<p id="dcMsg" role="status"></p>
+<div id="dcResult" class="card" hidden data-t="DC Manager Pendency and Planning" ><h3>DC Manager Pendency and Planning <button class="cp" id="dcCopy">Copy</button> <button class="ci" id="dcImg">Image</button></h3><div id="dcTable"></div></div>
+</section>
+<section id="fmPanel">
 <p class="sub">The FM to ODC data with Remarks comes automatically from the first tab. Upload the Mapping file to see the plan.</p>
 <div class="up">
 <div class="card"><h3>1. FM to ODC file with Remarks</h3><div class="ok" id="st2"></div></div>
-<div class="card"><h3>2. Mapping file (DC_name, Next Location)</h3><input type="file" id="f3" accept=".xlsx,.xls,.csv"><div class="ok" id="o3"></div></div>
+<div class="card"><h3>Mapping file (DC_name, Next Location)</h3><input type="file" id="f3" accept=".xlsx,.xls,.csv"><div class="ok" id="o3"></div></div>
 <div class="card"><h3>3. FM Planning data</h3><input type="file" id="f4" accept=".csv,.xlsx,.xls"><div class="ok" id="o4"></div><button class="cp" id="g4" disabled style="margin:8px 0 0">Download small copy (.gz)</button></div>
 <div class="card"><h3>4. FM Live Data</h3><input type="file" id="f5" accept=".csv,.xlsx,.xls"><div class="ok" id="o5"></div><button class="cp" id="g5" disabled style="margin:8px 0 0">Download small copy (.gz)</button></div>
 </div>
 <div style="margin-top:18px"><button id="gl">Generate FM Live Summary</button><span id="msg3" style="color:var(--mut);margin-left:10px"></span></div>
 <div class="card" style="margin-top:14px;max-width:680px"><h3>FM Hubs (copy and paste here)</h3><textarea id="hubs" rows="6" style="width:100%;box-sizing:border-box" placeholder="Paste FM hubs here, one hub per line"></textarea><div style="margin-top:10px">Percentage: <input type="number" id="pct" value="80" min="0" step="1" style="width:80px"> % <button id="rh" style="margin:0 0 0 12px">Run FM Hubs</button></div></div>
 <div class="side"><div class="col"><div id="rfw" hidden style="margin-bottom:10px"><label>Remarks filter: <select id="rf"></select></label> <label style="margin-left:18px">Volumetric multiplier: <select id="vm"><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></select></label></div><div id="out2"></div></div><div class="col"><div id="out3"></div></div></div>
-</div>
+</section></div>
 </main>
 <script>
 var S={a:null,b:null};
@@ -187,7 +201,7 @@ $("tb2").addEventListener("click",function(){showTab(2)});
 $("rf").addEventListener("change",function(){render2()});
 $("vm").addEventListener("change",function(){render2()});
 $("f3").addEventListener("change",function(){
-  var f=this.files[0];if(!f)return;$("o3").textContent="Reading file…";
+  MAP=null;clearDC();var f=this.files[0];if(!f)return;$("o3").textContent="Reading file…";
   var r=new FileReader();
   r.onload=function(){setTimeout(function(){
     try{
@@ -283,6 +297,74 @@ async function eachRow(B,keys,cb,prog){
     m=ix.indexOf(-1);if(m>=0)throw new Error("Column not found: "+keys[m]);
   },function(x){cb(ix.map(function(i){return (x[i]||"").trim()}))},prog);
 }
+bigBox("f6","o6","g6","dc");
+const mappingCard=$("f3").parentElement;
+function planningTab(dc){
+ $("dcPanel").hidden=!dc;$("fmPanel").hidden=dc;
+ $("dcTab").classList.toggle("on",dc);$("fmTab").classList.toggle("on",!dc);
+ if(dc)$("dcInputs").prepend(mappingCard);
+ else $("f4").parentElement.before(mappingCard);
+}
+$("dcTab").onclick=()=>planningTab(true);
+$("fmTab").onclick=()=>planningTab(false);
+function clearDC(){$("dcResult").hidden=true;$("dcMsg").textContent=""}
+$("f6").addEventListener("change",clearDC);
+let dcGroups=[];
+function dcPivot(bag,vol){
+ const sums=new Map();let total=0;
+ for(const g of dcGroups){
+  if((bag&&bag!==g.bag)||(vol&&vol!==g.vol))continue;
+  sums.set(g.lane,(sums.get(g.lane)||0)+g.qty);total+=g.qty;
+ }
+ return {total,rows:[...sums].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))};
+}
+function dcCards(){
+ const host=$("dcTable");host.replaceChildren();
+ for(const [bag,vol,color] of [["","Volumetric","#bb7900"],["FWD","","#00735c"],["REV/MIX","","#3263ae"]]){
+  const card=document.createElement("article");card.className="card";card.style.borderTop="4px solid "+color;
+  card.innerHTML='<label>Bag_Type <select></select></label><label>Volumetric_flag <select></select></label><div></div>';
+  const [b,v]=card.querySelectorAll("select");
+  for(const [sel,key,start] of [[b,"bag",bag],[v,"vol",vol]]){
+   sel.add(new Option("(ALL)",""));
+   for(const x of [...new Set(dcGroups.map(g=>g[key]).concat(start))].filter(Boolean).sort())sel.add(new Option(x,x));
+   sel.value=start;sel.onchange=draw;
+  }
+  function draw(){
+   const {rows,total}=dcPivot(b.value,v.value);
+   card.dataset.t="Bag_Type: "+(b.value||"ALL")+" | Volumetric_flag: "+(v.value||"ALL");
+   card.querySelector("div").innerHTML=tbl("Lane","Sum of Shipment_count",rows.map(([k,n])=>[esc(k),n]),total,color);
+  }
+  draw();host.append(card);
+ }
+}
+$("dcCopy").onclick=function(){doCopy([...$("dcTable").children],this,"Copy")};
+$("dcImg").onclick=function(){doImg($("dcResult"),this,"Image","DC-Manager-Pendency")};
+$("dcRun").onclick=async function(){
+ clearDC();
+ const msg=$("dcMsg"),file=BIG.dc,lookup=MAP;
+ if(!lookup||!file){msg.textContent="Wait for both Mapping and DC Manager files to load.";return}
+ const groups=new Map();let shipments=0,missing=0,invalid=0,unmapped=0;
+ this.disabled=$("f3").disabled=$("f6").disabled=true;
+ try{
+  if(!file.rows)throw Error("No data rows found.");
+  await eachRow(file,["manifest_destination_dc","Bag_Type","Volumetric_flag","Shipment_count"],([dc,b,f,s])=>{
+   const dest=lookup[norm(dc)],lane=dest||"#N/A";
+   const bag=b.toUpperCase().replace(/\s*\/\s*/g,"/")||"(blank)";
+   const vol=["yes","volumetric","1","true"].includes(norm(f))?"Volumetric":["no","nonvolumetric","0","false"].includes(nk(f))?"Non-Volumetric":f||"(blank)";
+   const qty=Number(s.replace(/,/g,""));
+   if(!Number.isFinite(qty)){invalid++;return}
+   if(!dest){missing+=qty;unmapped++}
+   shipments+=qty;
+   const key=JSON.stringify([lane,bag,vol]);
+   if(!groups.has(key))groups.set(key,{lane,bag,vol,qty:0});
+   groups.get(key).qty+=qty;
+  },p=>msg.textContent="Mapping destinations… "+p+"%");
+  dcGroups=[...groups.values()];dcCards();
+  msg.textContent=shipments.toLocaleString()+" shipments across all bags · "+unmapped.toLocaleString()+" unmapped rows ("+missing.toLocaleString()+" shipments in #N/A)"+(invalid?" · "+invalid+" invalid Shipment_count rows excluded":"");
+  $("dcResult").hidden=false;
+ }catch(e){msg.textContent=e.message}
+ finally{this.disabled=$("f3").disabled=$("f6").disabled=false}
+};
 var HA=null,STAT="",OPEN={};
 function renderLive(){
   if(!HA)return;
