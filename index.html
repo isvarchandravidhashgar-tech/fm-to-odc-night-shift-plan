@@ -97,7 +97,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div id="o7" class="ok" role="status"></div>
 <button id="g7" class="cp" style="margin:8px 0 0" disabled>Download small copy (.gz)</button>
 <button id="clear7" class="cp" disabled>Remove file</button>
-<p class="sub" style="margin:8px 0 0">Optional · awb_number and Destination_dc for unresolved AWBs only.</p>
+<p class="sub" style="margin:8px 0 0">Optional · awb_number and destination_dc_correct for unresolved AWBs only.</p>
 <div id="pMsg" class="ok" role="status"></div></div>
 </div>
 <div style="margin-top:18px"><button id="gl">Generate FM Live Summary</button><span id="msg3" style="color:var(--mut);margin-left:10px"></span></div>
@@ -343,12 +343,13 @@ $("f7").onchange=async function(){
   }
   if(!rows)throw Error("No data rows found.");
   const keys=headers.map(nk);
-  if(!keys.includes("awbnumber")||!keys.includes("destinationdc"))throw Error("Required columns: awb_number and Destination_dc.");
-  pending={file:{size:file.size,stream:()=>source.stream()},data,compressed,name:file.name};
+  const destKey=keys.includes("destinationdccorrect")?"destination_dc_correct":"Destination_dc";
+  if(!keys.includes("awbnumber")||!keys.includes(nk(destKey)))throw Error("Required columns: awb_number and destination_dc_correct.");
+  pending={destKey,file:{size:file.size,stream:()=>source.stream()},data,compressed,name:file.name};
   const mb=n=>n<1024?n+" bytes":n<1048576?(n/1024).toFixed(2)+" KB":(n/1048576).toFixed(2)+" MB";
   info.textContent=rows.toLocaleString()+" rows · "+mb(file.size)+(compressed?" → "+mb(compressed.size)+" (.gz)":" · Compression unavailable in this browser");
   $("g7").disabled=!compressed;
-  $("pMsg").textContent="Ready. Click Generate FM Live Summary.";
+  $("pMsg").textContent="Using "+destKey+". Click Generate FM Live Summary.";
  }catch(e){info.textContent=e.message;this.value=""}
  finally{loadingPending=false;lockLive(false)}
 };
@@ -489,28 +490,29 @@ async function runLive(){
     var pm=new Map();
     await eachRow(P,["awb_number","Destination_dc"],function(v){var a=v[0].toLowerCase();if(set.has(a)&&!pm.has(a))pm.set(a,v[1])},function(p){o.textContent="Reading FM Planning data\u2026 "+p+"%"});
     const laneFor=d=>{const n=d&&MAP[norm(d)];return !n||norm(n)==="#n/a"||norm(d)==="#n/a"?"":n};
-    const recovered=new Map();
+    const recovered=new Map(),pendingHits=new Set();
     if(pending){
       o.textContent="Checking pending AWBs…";
-      await eachRow(pending,["awb_number","Destination_dc"],([awb,d])=>{
+      await eachRow(pending,["awb_number",pending.destKey],([awb,d])=>{
         const key=norm(awb);
         if(!set.has(key)||recovered.has(key)||laneFor(pm.get(key)))return;
-        const lane=laneFor(d);if(lane)recovered.set(key,lane);
+        pendingHits.add(key);const lane=laneFor(d);if(lane)recovered.set(key,lane);
       },p=>o.textContent="Checking pending AWBs… "+p+"%");
     }
-    const ha=new Map();let fixed=0;
+    const ha=new Map();let fixed=0,noLane=0;
     live.forEach((a,i)=>{
       const key=norm(a),hub=hb[i];
       let lane=laneFor(pm.get(key));
       if(!lane){
         lane=recovered.get(key);
-        if(lane)fixed++;else{records.push(a);lane="#N/A"}
+        if(lane)fixed++;else{if(pendingHits.has(key))noLane++;records.push(a);lane="#N/A"}
       }
       if(!ha.has(hub))ha.set(hub,new Map());
       const m=ha.get(hub);m.set(lane,(m.get(lane)||0)+1);
     });
     HA=ha;missingLive={records};
     const summary="Original #N/A: "+(records.length+fixed).toLocaleString()+" | Resolved: "+fixed.toLocaleString()+" | Remaining #N/A: "+records.length.toLocaleString();
+    if(pending)$("pMsg").textContent="Resolved: "+fixed.toLocaleString()+" · AWB not found: "+(records.length-noLane).toLocaleString()+" · No mapped lane: "+noLane.toLocaleString();
     STAT="FM Live rows: "+live.length.toLocaleString()+" | "+summary;
     renderLive();o.textContent="Done";
   }catch(e){o.textContent="Error: "+e.message}
