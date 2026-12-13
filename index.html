@@ -26,6 +26,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:12px}
 .cp,.ci{margin:0 0 0 8px;padding:3px 10px;font-size:12px}
 .tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}.tab{background:var(--card);color:var(--tx);border:1px solid var(--bd);margin:0}.tab.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+textarea,input[type=number]{border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);padding:6px 8px;font:inherit}
+.pm{margin:0 8px 0 0;padding:0 8px;font-size:14px;line-height:1.4}.grp td{font-weight:700}
 select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font-size:14px}.grid{align-items:start}
 table{border-collapse:collapse;width:100%}
 th,td{padding:6px 10px;border-bottom:1px solid var(--bd);text-align:left}
@@ -59,6 +61,7 @@ tr.t td{font-weight:700;background:var(--hd)}
 <div id="rfw" hidden style="margin-top:14px"><label>Remarks filter: <select id="rf"></select></label></div>
 <div id="out2"></div>
 <div style="margin-top:18px"><button id="gl">Generate FM Live Plan</button><span id="msg3" style="color:var(--mut);margin-left:10px"></span></div>
+<div class="card" style="margin-top:14px;max-width:680px"><h3>FM Hubs (copy and paste here)</h3><textarea id="hubs" rows="6" style="width:100%;box-sizing:border-box" placeholder="Paste FM hubs here, one hub per line"></textarea><div style="margin-top:10px">Percentage: <input type="number" id="pct" value="80" min="0" step="1" style="width:80px"> % <button id="rh" style="margin:0 0 0 12px">Run FM Hubs</button></div></div>
 <div id="out3"></div>
 </div>
 </main>
@@ -123,7 +126,7 @@ async function doCopy(els,btn,label){
   var html="",txt="";
   els.forEach(function(c){
     var t=c.querySelector("table").cloneNode(true),ttl=c.getAttribute("data-t");
-    t.setAttribute("border","1");
+    t.setAttribute("border","1");t.querySelectorAll("button").forEach(function(b){b.remove()});t.querySelectorAll("[hidden]").forEach(function(r){r.removeAttribute("hidden")});
     t.querySelectorAll("td.n").forEach(function(td){td.textContent=td.textContent.replace(/,/g,"")});
     html+="<p><b>"+ttl+"</b></p>"+t.outerHTML+"<br>";
     txt+=ttl+"\n";
@@ -256,30 +259,56 @@ async function eachRow(B,keys,cb,prog){
     m=ix.indexOf(-1);if(m>=0)throw new Error("Column not found: "+keys[m]);
   },function(x){cb(ix.map(function(i){return (x[i]||"").trim()}))},prog);
 }
+var HA=null,STAT="",OPEN={};
+function renderLive(){
+  if(!HA)return;
+  var set=new Set(($("hubs").value||"").split(/[\r\n\t,]+/).map(function(x){return x.trim().toLowerCase()}).filter(Boolean));
+  var G={"ONE_NCR FM HUB":new Map(),"NCR Bilaspur DC":new Map()},mc=0;
+  HA.forEach(function(m,hub){var hit=set.has(hub);if(hit)mc++;var gm=hit?G["ONE_NCR FM HUB"]:G["NCR Bilaspur DC"];m.forEach(function(c,nl){gm.set(nl,(gm.get(nl)||0)+c)})});
+  var pv=parseFloat($("pct").value);if(isNaN(pv))pv=80;
+  var pc=function(n){return Math.round(n*pv/100)};
+  var gs=Object.keys(G).map(function(name){var items=Array.from(G[name]).sort(function(a,b){return b[1]-a[1]}),t=0;items.forEach(function(it){t+=it[1]});return {name:name,items:items,t:t}}).filter(function(x){return x.t>0}).sort(function(a,b){return b.t-a.t});
+  var gt=0;gs.forEach(function(x){gt+=x.t});
+  var L=function(n){return n.toLocaleString()};
+  var allOpen=gs.length>0&&gs.every(function(x){return OPEN[x.name]});
+  var h='<p class="sub" style="margin-top:12px">'+STAT+' | Pasted hubs: '+set.size.toLocaleString()+' | Hubs matched in FM Live: '+mc.toLocaleString()+'</p>';
+  h+='<div class="card" data-t="FM to ODC Upstream Planning" style="max-width:680px"><h3>FM to ODC Upstream Planning <button class="cp">Copy</button> <button class="ci">Image</button> <button class="ex">'+(allOpen?"Collapse All":"Expand All")+'</button></h3><div class="wrap"><table><tr><th>DC</th><th>Next Location</th><th class="n">Count</th><th class="n">'+esc(String(pv))+'%</th></tr>';
+  gs.forEach(function(x,i){
+    var op=!!OPEN[x.name];
+    h+='<tr class="grp"><td><button class="pm" data-g="'+i+'">'+(op?"\u2212":"+")+'</button><span>'+esc(x.name)+'</span></td><td></td><td class="n">'+L(x.t)+'</td><td class="n">'+L(pc(x.t))+'</td></tr>';
+    x.items.forEach(function(it){h+='<tr class="d" data-g="'+i+'"'+(op?'':' hidden')+'><td></td><td>'+esc(it[0])+'</td><td class="n">'+L(it[1])+'</td><td class="n">'+L(pc(it[1]))+'</td></tr>'});
+  });
+  h+='<tr class="t"><td>Grand Total</td><td></td><td class="n">'+L(gt)+'</td><td class="n">'+L(pc(gt))+'</td></tr></table></div></div>';
+  $("out3").innerHTML=h;
+  var cd=document.querySelector("#out3 .card");
+  cd.querySelector(".cp").onclick=function(){doCopy([cd],this,"Copy")};
+  cd.querySelector(".ci").onclick=function(){doImg(cd,this,"Image","FM-to-ODC-Upstream-Planning")};
+  var setG=function(i,open){OPEN[gs[i].name]=open;[].forEach.call(cd.querySelectorAll('tr.d[data-g="'+i+'"]'),function(r){r.hidden=!open});cd.querySelector('button.pm[data-g="'+i+'"]').textContent=open?"\u2212":"+"};
+  [].forEach.call(cd.querySelectorAll("button.pm"),function(b){b.onclick=function(){var i=+b.getAttribute("data-g");setG(i,!OPEN[gs[i].name])}});
+  cd.querySelector(".ex").onclick=function(){var all=gs.some(function(x){return !OPEN[x.name]});gs.forEach(function(x,i){setG(i,all)});this.textContent=all?"Collapse All":"Expand All"};
+}
 async function runLive(){
   var L=BIG.live,P=BIG.plan,o=$("msg3");
   if(!L||!P||!MAP){o.textContent="Please upload the Mapping file, FM Planning data and FM Live Data first.";return}
+  var hn=(L.headers||[]).map(nk),hk=hn.indexOf("hub")>=0?"hub":(hn.indexOf("fmhub")>=0?"fm_hub":"");
+  if(!hk){o.textContent="Error: column hub (or FM HUB) was not found in FM Live Data";return}
   $("gl").disabled=true;
   try{
-    var live=[],set=new Set();
-    await eachRow(L,["awb_number"],function(v){var a=v[0].toLowerCase();if(a){live.push(a);set.add(a)}},function(p){o.textContent="Reading FM Live Data… "+p+"%"});
+    var live=[],hb=[],set=new Set();
+    await eachRow(L,["awb_number",hk],function(v){var a=v[0].toLowerCase();if(a){live.push(a);hb.push(v[1].toLowerCase());set.add(a)}},function(p){o.textContent="Reading FM Live Data\u2026 "+p+"%"});
     var pm=new Map();
-    await eachRow(P,["awb_number","Destination_dc"],function(v){var a=v[0].toLowerCase();if(set.has(a)&&!pm.has(a))pm.set(a,v[1])},function(p){o.textContent="Reading FM Planning data… "+p+"%"});
-    var cnt=new Map(),found=0;
-    live.forEach(function(a){var d=pm.get(a),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}cnt.set(nl,(cnt.get(nl)||0)+1)});
-    var list=Array.from(cnt).sort(function(a,b){return b[1]-a[1]});
-    var h='<p class="sub" style="margin-top:12px">FM Live rows: '+live.length.toLocaleString()+' | Destination_dc found in FM Planning data: '+found.toLocaleString()+' | Not found: '+(live.length-found).toLocaleString()+'</p>';
-    h+='<div class="card" data-t="FM Live Plan - Next Location" style="max-width:420px"><h3>FM Live Plan <button class="cp">Copy</button> <button class="ci">Image</button></h3><div class="wrap"><table><tr><th>Next Location</th><th class="n">Count</th></tr>';
-    list.forEach(function(it){h+='<tr><td>'+esc(it[0])+'</td><td class="n">'+it[1].toLocaleString()+'</td></tr>'});
-    h+='<tr class="t"><td>Grand Total</td><td class="n">'+live.length.toLocaleString()+'</td></tr></table></div></div>';
-    $("out3").innerHTML=h;
-    var cd=document.querySelector("#out3 .card");
-    cd.querySelector(".cp").onclick=function(){doCopy([cd],this,"Copy")};
-    cd.querySelector(".ci").onclick=function(){doImg(cd,this,"Image","FM-Live-Plan")};
+    await eachRow(P,["awb_number","Destination_dc"],function(v){var a=v[0].toLowerCase();if(set.has(a)&&!pm.has(a))pm.set(a,v[1])},function(p){o.textContent="Reading FM Planning data\u2026 "+p+"%"});
+    var ha=new Map(),found=0;
+    live.forEach(function(a,i){var d=pm.get(a),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}var hh=hb[i],m=ha.get(hh);if(!m){m=new Map();ha.set(hh,m)}m.set(nl,(m.get(nl)||0)+1)});
+    HA=ha;
+    STAT="FM Live rows: "+live.length.toLocaleString()+" | Destination_dc found in FM Planning data: "+found.toLocaleString()+" | Not found: "+(live.length-found).toLocaleString();
+    renderLive();
     o.textContent="Done";
   }catch(e){o.textContent="Error: "+e.message}
   $("gl").disabled=false;
 }
+$("rh").addEventListener("click",function(){if(!HA){$("msg3").textContent="First click Generate FM Live Plan.";return}renderLive();$("msg3").textContent="FM Hubs applied"});
+$("pct").addEventListener("input",function(){renderLive()});
 $("gl").addEventListener("click",runLive);
 function parseQ(l){var o=[],c="",q=false,i,ch;for(i=0;i<l.length;i++){ch=l[i];if(q){if(ch==='"'){if(l[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===","){o.push(c);c=""}else c+=ch}o.push(c);return o}
 async function scanCsv(file,onHead,onRow,onProg){
