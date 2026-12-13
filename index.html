@@ -181,6 +181,7 @@ $("f3").addEventListener("change",function(){
   },30)};
   r.readAsArrayBuffer(f);
 });
+function vl(v){var x=v.toLowerCase();return x==="yes"?"Volumetric":x==="no"?"Non-Volumetric":v}
 function render2(){
   var ready=AGG&&!AGG.nodest;
   $("st2").textContent=!AGG?"Not ready. Please run Generate Summary in the first tab.":AGG.nodest?"Columns destination_dc and volumetric_flag were not found in the FM to ODC file.":"Ready: "+AGG.rows.toLocaleString()+" rows with Remarks";
@@ -199,7 +200,7 @@ function render2(){
   var rk=function(x){x=x.toLowerCase();return x==="no"?0:x==="yes"?1:2};
   var vc=Object.keys(vols).sort(function(a,b){return rk(a)-rk(b)||(a<b?-1:1)});
   var list=Object.keys(rw).map(function(n){var t=0;vc.forEach(function(v){t+=rw[n][v]||0});return [n,t]}).sort(function(a,b){return b[1]-a[1]});
-  var h='<div class="card" data-t="FM to ODC Upstream Planning Summary - Remarks '+esc(cur)+'" style="margin-top:12px;max-width:640px"><h3>FM to ODC Upstream Planning Summary (Remarks: '+esc(cur)+') <button class="cp">Copy</button> <button class="ci">Image</button></h3><div class="wrap"><table><tr><th>Next_location</th>'+vc.map(function(v){return '<th class="n">'+esc(v)+'</th>'}).join("")+'<th class="n">Grand Total</th></tr>';
+  var h='<div class="card" data-t="FM to ODC Upstream Planning Summary - Remarks '+esc(cur)+'" style="margin-top:12px;max-width:640px"><h3>FM to ODC Upstream Planning Summary (Remarks: '+esc(cur)+') <button class="cp">Copy</button> <button class="ci">Image</button></h3><div class="wrap"><table><tr><th>Next_location</th>'+vc.map(function(v){return '<th class="n">'+esc(vl(v))+'</th>'}).join("")+'<th class="n">Grand Total</th></tr>';
   var cs={},gt=0;vc.forEach(function(v){cs[v]=0});
   list.forEach(function(it){
     h+='<tr><td>'+esc(it[0])+'</td>'+vc.map(function(v){var c=rw[it[0]][v]||0;cs[v]+=c;return '<td class="n">'+c.toLocaleString()+'</td>'}).join("")+'<td class="n">'+it[1].toLocaleString()+'</td></tr>';gt+=it[1];
