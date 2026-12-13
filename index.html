@@ -74,7 +74,19 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div id="out"></div>
 </div>
 <div id="t2" hidden>
-<div class="tabs"><button class="tab on" id="fmTab">FM Planning &amp; Live</button><button class="tab" id="dcTab">DC Manager Pendency and Planning</button></div>
+<div class="tabs"><button class="tab on" id="fmTab">FM Planning &amp; Live</button><button class="tab" id="dcTab">DC Manager Pendency and Planning</button><button class="tab" id="pendingTab">#N/A Pending AWB File</button></div>
+<section id="pendingPanel" hidden>
+<div class="card" style="max-width:750px">
+<h3>#N/A Pending AWB File</h3>
+<p class="sub">Upload awb_number and Destination_dc. Use CSV for files above 150 MB. The mapping and FM files come from FM Planning &amp; Live.</p>
+<input type="file" id="f7" accept=".csv,.xlsx,.xls,.xlsb">
+<div id="o7" class="ok" role="status"></div>
+<button id="g7" class="cp" disabled>Download small copy (.gz)</button>
+<button id="clear7" class="cp">Remove file</button>
+<p><button id="apply7" disabled>Apply Pending AWBs</button> <button id="viewLive" class="cp">View FM Live Summary</button></p>
+<strong id="pMsg" role="status"></strong>
+<p class="sub">Only unresolved AWBs are checked. The first valid mapped destination per AWB is used. Replacing this file recalculates from the original FM data.</p>
+</div></section>
 <section id="dcPanel" hidden>
 <p class="sub">Upload only the DC Manager file here. Lane = Next Location. Volumetric shipments are included in their bag type totals.</p>
 <div class="up" id="dcInputs" style="max-width:680px"><div class="card"><h3>DC Manager Pendency and Planning</h3><input type="file" id="f6" accept=".csv,.xlsx,.xls"><div class="ok" id="o6"></div><button class="cp" id="g6" disabled style="margin:10px 0">Download small copy (.gz)</button><p class="sub">Use CSV for files above 150 MB. The compressed copy keeps all columns and rows.</p></div></div>
@@ -297,12 +309,57 @@ async function eachRow(B,keys,cb,prog){
   },function(x){cb(ix.map(function(i){return (x[i]||"").trim()}))},prog);
 }
 bigBox("f6","o6","g6","dc");
-function planningTab(dc){
- $("dcPanel").hidden=!dc;$("fmPanel").hidden=dc;
- $("dcTab").classList.toggle("on",dc);$("fmTab").classList.toggle("on",!dc);
+function planningTab(tab){
+ for(const name of ["fm","dc","pending"]){
+  $(name+"Panel").hidden=name!==tab;
+  $(name+"Tab").classList.toggle("on",name===tab);
+ }
 }
-$("dcTab").onclick=()=>planningTab(true);
-$("fmTab").onclick=()=>planningTab(false);
+for(const name of ["fm","dc","pending"])$(name+"Tab").onclick=()=>planningTab(name);
+$("viewLive").onclick=()=>planningTab("fm");
+let pending=null,loadingPending=false;
+function lockLive(busy){
+ for(const id of ["gl","f3","f4","f5","f7","clear7"])$(id).disabled=busy;
+ $("apply7").disabled=busy||!pending;
+}
+$("clear7").onclick=()=>{
+ pending=null;$("f7").value="";$("g7").disabled=true;$("o7").textContent="";
+ $("pMsg").textContent="File removed. Generate FM Live Summary again for the original counts.";
+ lockLive(false);
+};
+$("f7").onchange=async function(){
+ const file=this.files[0];if(!file)return;
+ pending=null;loadingPending=true;lockLive(true);$("g7").disabled=true;
+ $("pMsg").textContent="";const info=$("o7");info.textContent="Preparing file…";
+ try{
+  const csv=/\.csv$/i.test(file.name);
+  if(!csv&&file.size>150*1048576)throw Error("Save Excel files above 150 MB as CSV first.");
+  const compressed=window.CompressionStream&&window.DecompressionStream?
+    await new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob():null;
+  const source=compressed?{size:file.size,stream:()=>compressed.stream().pipeThrough(new DecompressionStream("gzip"))}:file;
+  let data,headers=[],rows=0;
+  if(csv)await scanCsv(source,h=>headers=h,()=>rows++,p=>info.textContent="Checking rows… "+p+"%");
+  else{
+   const wb=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array"});
+   data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
+   rows=data.length;headers=Object.keys(data[0]||{});
+  }
+  if(!rows)throw Error("No data rows found.");
+  const keys=headers.map(nk);
+  if(!keys.includes("awbnumber")||!keys.includes("destinationdc"))throw Error("Required columns: awb_number and Destination_dc.");
+  pending={file:{size:file.size,stream:()=>source.stream()},data,compressed,name:file.name};
+  const mb=n=>n<1024?n+" bytes":n<1048576?(n/1024).toFixed(2)+" KB":(n/1048576).toFixed(2)+" MB";
+  info.textContent=rows.toLocaleString()+" rows · "+mb(file.size)+(compressed?" → "+mb(compressed.size)+" (.gz)":" · Compression unavailable in this browser");
+  $("g7").disabled=!compressed;
+  $("pMsg").textContent="Ready. Apply Pending AWBs to update FM Live Summary.";
+ }catch(e){info.textContent=e.message;this.value=""}
+ finally{loadingPending=false;lockLive(false)}
+};
+$("g7").onclick=()=>{
+ const a=document.createElement("a"),url=URL.createObjectURL(pending.compressed);
+ a.href=url;a.download=pending.name+".gz";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+};
+$("apply7").onclick=()=>runLive();
 function clearDC(){$("dcResult").hidden=true;$("dcMsg").textContent=""}
 $("f6").addEventListener("change",clearDC);
 let dcGroups=[];
@@ -423,29 +480,45 @@ function renderLive(){
   cd.querySelector(".ex").onclick=function(){var all=gs.some(function(x){return !OPEN[x.name]});gs.forEach(function(x,i){setG(i,all)});this.textContent=all?"Collapse All":"Expand All"};
 }
 async function runLive(){
-  var L=BIG.live,P=BIG.plan,o=$("msg3");
+  if(loadingPending)return;
+  const o={set textContent(t){$("msg3").textContent=t;if(pending)$("pMsg").textContent=t}};
+  var L=BIG.live,P=BIG.plan;
   if(!L||!P||!MAP){o.textContent="Please upload the Mapping file, FM Planning data and FM Live Data first.";return}
   var hn=(L.headers||[]).map(nk),hk=hn.indexOf("hub")>=0?"hub":(hn.indexOf("fmhub")>=0?"fm_hub":"");
   if(!hk){o.textContent="Error: column hub (or FM HUB) was not found in FM Live Data";return}
-  $("gl").disabled=true;
+  lockLive(true);o.textContent="Updating FM Live Summary…";
   try{
     var live=[],hb=[],set=new Set(),records=[];
     await eachRow(L,["awb_number",hk],function(v){var a=v[0].toLowerCase();if(a){live.push(v[0]);hb.push(v[1].toLowerCase());set.add(a)}},function(p){o.textContent="Reading FM Live Data\u2026 "+p+"%"});
     var pm=new Map();
     await eachRow(P,["awb_number","Destination_dc"],function(v){var a=v[0].toLowerCase();if(set.has(a)&&!pm.has(a))pm.set(a,v[1])},function(p){o.textContent="Reading FM Planning data\u2026 "+p+"%"});
-    var ha=new Map(),found=0;
-    live.forEach(function(a,i){var d=pm.get(a.toLowerCase()),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}var hh=hb[i],m=ha.get(hh);
-    if(norm(nl)==="#n/a"||norm(d)==="#n/a"){
-      nl="#N/A";
-      records.push(a);
+    const laneFor=d=>{const n=d&&MAP[norm(d)];return !n||norm(n)==="#n/a"||norm(d)==="#n/a"?"":n};
+    const recovered=new Map();
+    if(pending){
+      o.textContent="Checking pending AWBs…";
+      await eachRow(pending,["awb_number","Destination_dc"],([awb,d])=>{
+        const key=norm(awb);
+        if(!set.has(key)||recovered.has(key)||laneFor(pm.get(key)))return;
+        const lane=laneFor(d);if(lane)recovered.set(key,lane);
+      },p=>o.textContent="Checking pending AWBs… "+p+"%");
     }
-    if(!m){m=new Map();ha.set(hh,m)}m.set(nl,(m.get(nl)||0)+1)});
+    const ha=new Map();let fixed=0;
+    live.forEach((a,i)=>{
+      const key=norm(a),hub=hb[i];
+      let lane=laneFor(pm.get(key));
+      if(!lane){
+        lane=recovered.get(key);
+        if(lane)fixed++;else{records.push(a);lane="#N/A"}
+      }
+      if(!ha.has(hub))ha.set(hub,new Map());
+      const m=ha.get(hub);m.set(lane,(m.get(lane)||0)+1);
+    });
     HA=ha;missingLive={records};
-    STAT="FM Live rows: "+live.length.toLocaleString()+" | Destination_dc found in FM Planning data: "+found.toLocaleString()+" | Not found: "+(live.length-found).toLocaleString();
-    renderLive();
-    o.textContent="Done";
+    const summary="Original #N/A: "+(records.length+fixed).toLocaleString()+" | Resolved: "+fixed.toLocaleString()+" | Remaining #N/A: "+records.length.toLocaleString();
+    STAT="FM Live rows: "+live.length.toLocaleString()+" | "+summary;
+    renderLive();o.textContent=pending?summary:"Done";
   }catch(e){o.textContent="Error: "+e.message}
-  $("gl").disabled=false;
+  lockLive(false);
 }
 $("rh").addEventListener("click",function(){if(!HA){$("msg3").textContent="First click Generate FM Live Summary.";return}renderLive();$("msg3").textContent="FM Hubs applied"});
 $("pct").addEventListener("input",function(){renderLive()});
