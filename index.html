@@ -57,6 +57,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 #dcTable label{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:bold;margin-bottom:6px}
 #dcTable select{width:53%;padding:5px}
 #dcTable td,#dcTable th{font-size:13px;padding:5px 6px;overflow-wrap:anywhere}
+#fmPanel[hidden],#dcPanel[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -75,8 +76,8 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div id="t2" hidden>
 <div class="tabs"><button class="tab on" id="fmTab">FM Planning &amp; Live</button><button class="tab" id="dcTab">DC Manager Pendency and Planning</button></div>
 <section id="dcPanel" hidden>
-<p class="sub">Use the shared Mapping file. Lane is the Next Location matched against manifest_destination_dc. Each table sums Shipment_count. Volumetric shipments also appear in their bag type totals.</p>
-<div class="up" id="dcInputs"><div class="card"><h3>DC Manager Pendency and Planning</h3><input type="file" id="f6" accept=".csv,.xlsx,.xls"><div class="ok" id="o6"></div><button class="cp" id="g6" disabled style="margin:10px 0">Download small copy (.gz)</button><p class="sub">Use CSV for files above 150 MB. The compressed copy keeps all columns and rows.</p></div></div>
+<p class="sub">Upload only the DC Manager file here. Lane = Next Location. Volumetric shipments are included in their bag type totals.</p>
+<div class="up" id="dcInputs" style="max-width:680px"><div class="card"><h3>DC Manager Pendency and Planning</h3><input type="file" id="f6" accept=".csv,.xlsx,.xls"><div class="ok" id="o6"></div><button class="cp" id="g6" disabled style="margin:10px 0">Download small copy (.gz)</button><p class="sub">Use CSV for files above 150 MB. The compressed copy keeps all columns and rows.</p></div></div>
 <button id="dcRun" style="margin:16px 0">Generate DC Summary</button>
 <p id="dcMsg" role="status"></p>
 <div id="dcResult" class="card" hidden data-t="DC Manager Pendency and Planning" ><h3>DC Manager Pendency and Planning <button class="cp" id="dcCopy">Copy</button> <button class="ci" id="dcImg">Image</button></h3><div id="dcTable"></div></div>
@@ -133,14 +134,12 @@ function remark(loc,B,C){
   if(oth&&(C==="in_transit"||C==="in_mm"))return "IN_TRANSIT";
   return "Manifested";
 }
-function tint(h,a){var n=parseInt(h.slice(1),16);return "rgba("+(n>>16)+","+((n>>8)&255)+","+(n&255)+","+a+")"}
 var RC={"BRSNR":"#7C3AED","IN_TRANSIT":"#2563EB","Manifested":"#D97706","Not connected from FM":"#DC2626","RECEIVED_AT_DC":"#16A34A","Not in Status file":"#6B7280"};
 function tbl(h1,h2,pairs,total,col,map){
-  var mx=0;pairs.forEach(function(p){if(p[1]>mx)mx=p[1]});
   var s='<div class="wrap"><table><tr><th>'+h1+'</th><th class="n">'+h2+'</th></tr>';
   pairs.forEach(function(p){
-    var c=map?(RC[p[0]]||"#6B7280"):(col||"#00735C"),w=mx?Math.round(p[1]*100/mx):0;
-    s+='<tr><td>'+(map?'<span class="dot" style="background:'+c+'"></span>':'')+p[0]+'</td><td class="n" style="background:linear-gradient(90deg,'+tint(c,.2)+' '+w+'%,transparent '+w+'%)">'+p[1].toLocaleString()+'</td></tr>';
+    var c=map?(RC[p[0]]||"#6B7280"):(col||"#00735C");
+    s+='<tr><td>'+(map?'<span class="dot" style="background:'+c+'"></span>':'')+p[0]+'</td><td class="n">'+p[1].toLocaleString()+'</td></tr>';
   });
   return s+'<tr class="t"><td>Grand Total</td><td class="n">'+total.toLocaleString()+'</td></tr></table></div>';
 }
@@ -298,12 +297,9 @@ async function eachRow(B,keys,cb,prog){
   },function(x){cb(ix.map(function(i){return (x[i]||"").trim()}))},prog);
 }
 bigBox("f6","o6","g6","dc");
-const mappingCard=$("f3").parentElement;
 function planningTab(dc){
  $("dcPanel").hidden=!dc;$("fmPanel").hidden=dc;
  $("dcTab").classList.toggle("on",dc);$("fmTab").classList.toggle("on",!dc);
- if(dc)$("dcInputs").prepend(mappingCard);
- else $("f4").parentElement.before(mappingCard);
 }
 $("dcTab").onclick=()=>planningTab(true);
 $("fmTab").onclick=()=>planningTab(false);
@@ -332,7 +328,7 @@ function dcCards(){
   function draw(){
    const {rows,total}=dcPivot(b.value,v.value);
    card.dataset.t="Bag_Type: "+(b.value||"ALL")+" | Volumetric_flag: "+(v.value||"ALL");
-   card.querySelector("div").innerHTML=tbl("Lane","Sum of Shipment_count",rows.map(([k,n])=>[esc(k),n]),total,color);
+   card.querySelector("div").innerHTML=tbl("Lane","Count",rows.map(([k,n])=>[esc(k),n]),total,color);
   }
   draw();host.append(card);
  }
@@ -342,7 +338,7 @@ $("dcImg").onclick=function(){doImg($("dcResult"),this,"Image","DC-Manager-Pende
 $("dcRun").onclick=async function(){
  clearDC();
  const msg=$("dcMsg"),file=BIG.dc,lookup=MAP;
- if(!lookup||!file){msg.textContent="Wait for both Mapping and DC Manager files to load.";return}
+ if(!lookup||!file){msg.textContent="Upload the Mapping file in FM Planning & Live first.";if(lookup)msg.textContent="Please load the DC Manager file.";return}
  const groups=new Map();let shipments=0,missing=0,invalid=0,unmapped=0;
  this.disabled=$("f3").disabled=$("f6").disabled=true;
  try{
