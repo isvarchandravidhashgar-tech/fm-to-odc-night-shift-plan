@@ -318,17 +318,23 @@ function dcCards(){
  const host=$("dcTable");host.replaceChildren();
  for(const [bag,vol,color] of [["","Volumetric","#bb7900"],["FWD","","#00735c"],["REV/MIX","","#3263ae"]]){
   const card=document.createElement("article");card.className="card";card.style.borderTop="4px solid "+color;
-  card.innerHTML='<label>Bag_Type <select></select></label><label>Volumetric_flag <select></select></label><div></div>';
-  const [b,v]=card.querySelectorAll("select");
+  card.innerHTML='<label>Bag_Type <select></select></label><label>Volumetric_flag <select></select></label><label>Multiplier <select></select></label><div></div>';
+  const [b,v,m]=card.querySelectorAll("select");
+  for(let i=1;i<=4;i++)m.add(new Option(i+"x",String(i)));
+  m.onchange=draw;
   for(const [sel,key,start] of [[b,"bag",bag],[v,"vol",vol]]){
    sel.add(new Option("(ALL)",""));
    for(const x of [...new Set(dcGroups.map(g=>g[key]).concat(start))].filter(Boolean).sort())sel.add(new Option(x,x));
    sel.value=start;sel.onchange=draw;
   }
   function draw(){
+   const active=v.value==="Volumetric";
+   m.parentElement.style.display=active?"flex":"none";
+   if(!active)m.value="1";
+   const factor=Number(m.value);
    const {rows,total}=dcPivot(b.value,v.value);
-   card.dataset.t="Bag_Type: "+(b.value||"ALL")+" | Volumetric_flag: "+(v.value||"ALL");
-   card.querySelector("div").innerHTML=tbl("Lane","Count",rows.map(([k,n])=>[esc(k),n]),total,color);
+   card.dataset.t="Bag_Type: "+(b.value||"ALL")+" | Volumetric_flag: "+(v.value||"ALL")+(active?" "+factor+"x":"");
+   card.querySelector("div").innerHTML=tbl("Lane","Count",rows.map(([k,n])=>[esc(k),n*factor]),total*factor,color);
   }
   draw();host.append(card);
  }
