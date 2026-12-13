@@ -367,16 +367,57 @@ $("dcRun").onclick=async function(){
  }catch(e){msg.textContent=e.message}
  finally{this.disabled=$("f3").disabled=$("f6").disabled=false}
 };
+let missingLive=null;
+async function exportNA(snapshot,hubs,link){
+ const {source,records}=snapshot;
+ if(link.dataset.busy)return;
+ link.dataset.busy="1";
+ const parts=["\uFEFF"];let buffer="",index=0,j=0,width=0;
+ function quote(value){
+  let s=String(value??"");
+  if(/^[\s]*[=+@-]/.test(s))s="'"+s;
+  return '"'+s.replace(/"/g,'""')+'"';
+ }
+ function line(cells){
+  buffer+=cells.map(quote).join(",")+"\r\n";
+  if(buffer.length>1048576){parts.push(buffer);buffer=""}
+ }
+ function header(names){
+  width=names.length;
+  line(["FM Summary DC","Planning Destination_dc","Mapped Next Location","Reason",...names]);
+ }
+ function row(cells){
+  const r=records[j];
+  if(!r||index++!==r.index)return;
+  j++;
+  const dc=hubs.has(r.hub)?"ONE_NCR FM HUB":"NCR Bilaspur DC";
+  cells=cells.slice(0,width);cells.length=width;
+  line([dc,r.dest,"#N/A",r.reason,...cells]);
+ }
+ try{
+  link.textContent="Preparing CSV…";
+  if(source.data){
+   header(source.headers);
+   source.data.forEach(x=>row(source.headers.map(k=>x[k])));
+  }else await scanCsv(source.file,(_,names)=>header(names),row,p=>link.textContent="Preparing "+p+"%");
+  if(j!==records.length)throw Error("Record count mismatch");
+  parts.push(buffer);
+  const url=URL.createObjectURL(new Blob(parts,{type:"text/csv;charset=utf-8"}));
+  const a=document.createElement("a");a.href=url;a.download="FM-Live-NA-Both-DCs.csv";document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }catch(e){$("msg3").textContent="Download failed: "+e.message}
+ finally{link.textContent="Download CSV ↓";delete link.dataset.busy}
+}
 var HA=null,STAT="",OPEN={};
 function renderLive(){
   if(!HA)return;
   var set=new Set(($("hubs").value||"").split(/[\r\n\t,]+/).map(function(x){return x.trim().toLowerCase()}).filter(Boolean));
   var G={"ONE_NCR FM HUB":new Map(),"NCR Bilaspur DC":new Map()},mc=0;
-  HA.forEach(function(m,hub){var hit=set.has(hub);if(hit)mc++;var gm=hit?G["ONE_NCR FM HUB"]:G["NCR Bilaspur DC"];m.forEach(function(c,nl){gm.set(nl,(gm.get(nl)||0)+c)})});
+  HA.forEach(function(m,hub){var hit=set.has(hub);if(hit)mc++;var gm=hit?G["ONE_NCR FM HUB"]:G["NCR Bilaspur DC"];m.forEach(function(c,nl){if(nl==="#N/A")return;gm.set(nl,(gm.get(nl)||0)+c)})});
   var pv=parseFloat($("pct").value);if(isNaN(pv))pv=80;
   var pc=function(n){return Math.round(n*pv/100)};
   var gs=Object.keys(G).map(function(name){var items=Array.from(G[name]).sort(function(a,b){return b[1]-a[1]}),t=0;items.forEach(function(it){t+=it[1]});return {name:name,items:items,t:t}}).filter(function(x){return x.t>0}).sort(function(a,b){return b.t-a.t});
-  var gt=0;gs.forEach(function(x){gt+=x.t});
+  var snapshot=missingLive,na=snapshot.records.length,gt=na;gs.forEach(function(x){gt+=x.t});
   var L=function(n){return n.toLocaleString()};
   var allOpen=gs.length>0&&gs.every(function(x){return OPEN[x.name]});
   var h='<p class="sub" style="margin-top:12px">'+STAT+' | Pasted hubs: '+set.size.toLocaleString()+' | Hubs matched in FM Live: '+mc.toLocaleString()+'</p>';
@@ -386,8 +427,10 @@ function renderLive(){
     h+='<tr class="grp"><td><button class="pm" data-g="'+i+'">'+(op?"\u2212":"+")+'</button><span class="dot" style="background:'+(x.name==="ONE_NCR FM HUB"?"#F59E0B":"#00735C")+'"></span><span>'+esc(x.name)+'</span></td><td></td><td class="n">'+L(x.t)+'</td><td class="n">'+L(pc(x.t))+'</td></tr>';
     x.items.forEach(function(it){h+='<tr class="d" data-g="'+i+'"'+(op?'':' hidden')+'><td></td><td>'+esc(it[0])+'</td><td class="n">'+L(it[1])+'</td><td class="n">'+L(pc(it[1]))+'</td></tr>'});
   });
+  h+='<tr class="grp" id="naRow" '+(na?'style="cursor:pointer;color:#985300"':'')+'><td><span class="dot" style="background:#cf6514"></span>#N/A</td><td>'+(na?'<button type="button" class="cp" id="naCSV">Download CSV ↓</button>':'')+'</td><td class="n">'+L(na)+'</td><td class="n">'+L(pc(na))+'</td></tr>';
   h+='<tr class="t"><td>Grand Total</td><td></td><td class="n">'+L(gt)+'</td><td class="n">'+L(pc(gt))+'</td></tr></table></div></div>';
   $("out3").innerHTML=h;
+  if(na)$("naRow").onclick=()=>exportNA(snapshot,set,$("naCSV"));
   var cd=document.querySelector("#out3 .card");
   cd.querySelector(".cp").onclick=function(){doCopy([cd],this,"Copy")};
   cd.querySelector(".ci").onclick=function(){doImg(cd,this,"Image","FM-Live-Summary")};
@@ -402,13 +445,18 @@ async function runLive(){
   if(!hk){o.textContent="Error: column hub (or FM HUB) was not found in FM Live Data";return}
   $("gl").disabled=true;
   try{
-    var live=[],hb=[],set=new Set();
-    await eachRow(L,["awb_number",hk],function(v){var a=v[0].toLowerCase();if(a){live.push(a);hb.push(v[1].toLowerCase());set.add(a)}},function(p){o.textContent="Reading FM Live Data\u2026 "+p+"%"});
+    var live=[],hb=[],set=new Set(),indices=[],idx=-1,records=[];
+    await eachRow(L,["awb_number",hk],function(v){var a=v[0].toLowerCase();idx++;if(a){indices.push(idx);live.push(a);hb.push(v[1].toLowerCase());set.add(a)}},function(p){o.textContent="Reading FM Live Data\u2026 "+p+"%"});
     var pm=new Map();
     await eachRow(P,["awb_number","Destination_dc"],function(v){var a=v[0].toLowerCase();if(set.has(a)&&!pm.has(a))pm.set(a,v[1])},function(p){o.textContent="Reading FM Planning data\u2026 "+p+"%"});
     var ha=new Map(),found=0;
-    live.forEach(function(a,i){var d=pm.get(a),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}var hh=hb[i],m=ha.get(hh);if(!m){m=new Map();ha.set(hh,m)}m.set(nl,(m.get(nl)||0)+1)});
-    HA=ha;
+    live.forEach(function(a,i){var d=pm.get(a),nl="#N/A";if(d){found++;nl=MAP[d.toLowerCase()]||"#N/A"}var hh=hb[i],m=ha.get(hh);
+    if(norm(nl)==="#n/a"||norm(d)==="#n/a"){
+      nl="#N/A";
+      records.push({index:indices[i],hub:hh,dest:d||"",reason:!pm.has(a)?"AWB not in FM Planning":!d||norm(d)==="#n/a"?"Destination DC missing":"Next Location missing"});
+    }
+    if(!m){m=new Map();ha.set(hh,m)}m.set(nl,(m.get(nl)||0)+1)});
+    HA=ha;missingLive={source:L,records};
     STAT="FM Live rows: "+live.length.toLocaleString()+" | Destination_dc found in FM Planning data: "+found.toLocaleString()+" | Not found: "+(live.length-found).toLocaleString();
     renderLive();
     o.textContent="Done";
@@ -427,7 +475,7 @@ async function scanCsv(file,onHead,onRow,onProg){
     if(pend){line=pend+"\n"+line;pend=""}
     var cells;
     if(line.indexOf('"')>=0){var q=0,i;for(i=0;i<line.length;i++)if(line.charCodeAt(i)===34)q++;if(q%2){pend=line;return}cells=parseQ(line)}else cells=line.split(",");
-    if(!hdr){hdr=true;cells[0]=cells[0].replace(/^\uFEFF/,"");onHead(cells.map(norm));return}
+    if(!hdr){hdr=true;cells[0]=cells[0].replace(/^\uFEFF/,"");onHead(cells.map(norm),cells);return}
     onRow(cells);
   }
   for(;;){
