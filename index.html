@@ -61,6 +61,10 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 @media(min-width:1240px){#fmPanel>.up{grid-template-columns:repeat(5,minmax(0,1fr))}}
 #fmPanel>.up .card{min-width:0;overflow-wrap:anywhere}
 #fmPanel input[type=file]{max-width:100%}
+#out .cities td,#out .cities th{font-size:15px;padding:6px 8px}
+#out .cities td:first-child{overflow-wrap:anywhere}
+#out .cities .t td{font-weight:800;color:#004d3d;background:#d3eee3}
+#out .cities h3{font-size:13px;letter-spacing:.04em}
 </style>
 </head>
 <body>
@@ -74,6 +78,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div class="card"><h3>2. FM to ODC base file</h3><input type="file" id="f2" accept=".csv"><div class="ok" id="o2"></div></div>
 </div>
 <button id="go" disabled>Generate Summary</button> <button id="gz" disabled>Download small copy (.csv.gz)</button><span id="msg"></span>
+<div id="cityFilter" hidden style="margin:16px 0"><label><b>Origin cities per summary</b> <select id="cityLimit"><option value="10">Top 10</option><option value="15">Top 15</option><option value="20">Top 20</option><option value="0">All Cities</option></select></label></div>
 <div id="out"></div>
 </div>
 <div id="t2" hidden>
@@ -187,7 +192,7 @@ async function doCopy(els,btn,label){
 async function doImg(el,btn,label,name){
   btn.textContent="Making image…";
   try{
-    var cv=await html2canvas(el,{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:2,ignoreElements:function(e){return e.tagName==="BUTTON"}});
+    var cv=await html2canvas(el,{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:el.closest("#out")?Math.min(3,15000/Math.max(1,el.scrollHeight),Math.sqrt(36000000/Math.max(1,el.scrollWidth*el.scrollHeight))):2,ignoreElements:function(e){return e.tagName==="BUTTON"}});
     var blob=await new Promise(function(r){cv.toBlob(r,"image/png")});
     var done=false;
     try{await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);btn.textContent="Image copied ✓";done=true}catch(e){}
@@ -567,15 +572,27 @@ $("go").addEventListener("click",function(){
     var kp='<div class="kpis"><div class="kpi"><div class="kl">Total AWBs</div><div class="kv">'+total.toLocaleString()+'</div></div>';
     pairs.forEach(function(p){var c=RC[p[0]]||"#6B7280";kp+='<div class="kpi" style="border-left-color:'+c+'"><div class="kl">'+p[0].replace(/_/g," ")+'</div><div class="kv">'+p[1].toLocaleString()+'</div><div class="ks">'+(total?(p[1]*100/total).toFixed(1):0)+'% of total</div></div>'});
     kp+='</div>';
+    $("cityFilter").hidden=false;
+    function drawCities(){
+    const limit=Number($("cityLimit").value);
     var h='<button id="cpall">Copy Full Summary</button> <button id="ciall">Full Summary Image</button>'+kp+'<div class="grid"><div class="card" style="max-width:420px" data-t="Remarks Summary"><h3>Remarks Summary <button class="cp">Copy</button> <button class="ci">Image</button></h3>'+tbl("Remarks","Count",pairs,total,null,true)+'</div></div>';
-    h+='<div class="grid">';
+    h+='<p style="font-size:15px;font-weight:700;margin:14px 0 0">'+(limit?'Top '+limit+' origin cities per summary · Grand Total includes all cities':'All origin cities')+'</p><div class="grid cities">';
     ["BRSNR","IN_TRANSIT","Not connected from FM","RECEIVED_AT_DC"].forEach(function(k){
       var o=city[k]||{},arr=Object.keys(o).map(function(c){return [esc(c),o[c]]}).sort(function(x,y){return y[1]-x[1]});
-      h+='<div class="card" data-t="'+k+'" style="border-top:4px solid '+RC[k]+'"><h3>'+k+' <button class="cp">Copy</button> <button class="ci">Image</button></h3>'+tbl("origin_city","Count",arr,cnt[k]||0,RC[k])+'</div>';
+      h+='<div class="card" data-t="'+k+'" style="border-top:4px solid '+RC[k]+'"><h3>'+k+' <button class="cp">Copy</button> <button class="ci">Image</button></h3>'+tbl("origin_city","Count",limit?arr.slice(0,limit):arr,cnt[k]||0,RC[k])+'</div>';
     });
     h+='</div>';
     if(miss)h+='<p class="sub">'+miss.toLocaleString()+' AWBs from the base file were not found in the Status file.</p>';
-    $("out").innerHTML=h;wire();AGG={rows:rows,nodest:(da<0||va<0),data:AG};render2();$("go").disabled=false;$("msg").textContent="Done. "+rows.toLocaleString()+" rows checked";
+    $("out").innerHTML=h;
+    $("out").querySelectorAll(".cities table").forEach(t=>{
+      t.rows[0].after(t.querySelector("tr.t"));
+      const card=t.closest(".card");
+      card.dataset.t+=limit?" · Top "+limit+" · Grand Total includes all cities":" · All cities";
+    });
+    wire();
+    }
+    $("cityLimit").onchange=drawCities;
+    drawCities();AGG={rows:rows,nodest:(da<0||va<0),data:AG};render2();$("go").disabled=false;$("msg").textContent="Done. "+rows.toLocaleString()+" rows checked";
   },30);
 });
 </script>
