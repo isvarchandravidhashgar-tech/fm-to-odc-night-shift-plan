@@ -76,6 +76,9 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 #sealGrid tr.t td{font-weight:800}
 #sealAudit{max-width:560px}
 #sheetLink{color:var(--ht)}
+#sealMapping{display:flex;align-items:center;gap:12px 18px;flex-wrap:wrap}
+#sealMapping h3,#sealMapping p{margin:0}
+#sealMapping label:last-child{gap:10px;margin-left:auto}
 </style>
 </head>
 <body>
@@ -122,15 +125,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 </section></div>
 <section id="t3" hidden>
 <div class="up">
-<div class="card"><h3>1. FM Live Data</h3><div id="liveSealInfo" class="ok"></div>
-<button class="cp" id="goLive">Open FM Planning &amp; Live</button>
-<label>AWB number<select id="liveKey"></select></label><label>Pickup hub<select id="liveHub"></select></label></div>
-<div class="card"><h3>2. Destination file</h3>
-<input type="file" id="sealFile" accept=".csv,.xlsx,.xls,.xlsb"><div id="sealInfo" class="ok" role="status"></div>
-<button class="cp" id="sealZip" disabled>Download small copy (.gz)</button>
-<label>AWB number<select id="destKey"></select></label><label>Destination name<select id="destHub"></select></label>
-<small>Use CSV for Excel files over 150 MB.</small></div>
-<div class="card"><h3>3. Seal mapping</h3>
+<div class="card" id="sealMapping"><h3>Seal mapping</h3>
 <a id="sheetLink" href="https://docs.google.com/spreadsheets/d/1R6tixN_SjvHXNtZMH-6oiY1m-eeEGDgMZThOuX1USLU/edit?gid=0#gid=0" target="_blank" rel="noopener">Google Sheet · hub → Final</a>
 <p id="sealMapInfo" role="status">Updated from Google Sheets on each run.</p>
 <button id="syncSeal" class="cp">Refresh mapping</button>
@@ -326,7 +321,7 @@ async function gzFile(file,btn,label){
 function bigBox(fid,oid,gid,key){
   $(fid).addEventListener("change",async function(){
     var f=this.files[0],o=$(oid),g=$(gid);BIG[key]=null;g.disabled=true;
-    if(key==="live"){liveReady();this.disabled=!!f;}
+    if(key==="live"||key==="plan"){resetSeal();this.disabled=!!f;}
     if(!f){o.textContent="";return}
     var mb=(f.size/1048576).toFixed(1)+" MB";
     try{
@@ -343,7 +338,7 @@ function bigBox(fid,oid,gid,key){
         o.textContent="Loaded "+f.name+" ("+mb+"): "+js.length.toLocaleString()+" rows";g.disabled=false;
       }
     }catch(e){o.textContent="Could not read this file: "+e.message}
-    finally{if(key==="live"){this.disabled=false;liveReady()}}
+    finally{if(key==="live"||key==="plan"){this.disabled=false;resetSeal()}}
   });
   $(gid).addEventListener("click",function(){if(BIG[key])gzFile(BIG[key].file,$(gid),"Download small copy (.gz)")});
 }
@@ -648,29 +643,15 @@ $("go").addEventListener("click",function(){
 });
 const sealURL=$("sheetLink").href.split("/edit")[0]+"/gviz/tq?tqx=out:csv&gid=0&headers=1";
 const cacheKey="fmSeal:"+sealURL,statSeal=$("sealStatus"),resultSeal=$("sealResults");
-let sealData=null,sealCache=null,sealFetch=null,sealCompressed=null;
+let sealData=null,sealCache=null,sealFetch=null;
 const sNum=n=>n.toLocaleString("en-US"),sealNorm=s=>norm(s).replace(/\s+/g," ");
 try{sealCache=JSON.parse(localStorage.getItem(cacheKey))}catch{}
 function resetSeal(){sealData=null;resultSeal.hidden=true;statSeal.textContent=""}
-function sealSelect(id,h,aliases){
- const sel=$(id);sel.replaceChildren(new Option("Choose column",""));
- h.forEach((x,i)=>{if(x.trim())sel.add(new Option(x,String(i)))});
- for(const a of aliases){const i=h.findIndex(x=>nk(x)===a);if(i>=0){sel.value=String(i);break}}
- sel.disabled=!h.length;sel.onchange=resetSeal;
+function sealColumn(source,aliases){
+ const headers=source.headers.map(nk);
+ for(const alias of aliases){const index=headers.indexOf(alias);if(index>=0)return index}
+ return -1;
 }
-const sealKeys=["awbnumber","awbno","awb","waybillnumber"];
-function liveReady(){
- const L=BIG.live,h=L?.headers||[];
- resetSeal();
- $("liveSealInfo").textContent=L?L.file.name+" · "+sNum(L.rows)+" rows":"Upload FM Live Data in Upstream Planning.";
- sealSelect("liveKey",h,sealKeys);sealSelect("liveHub",h,["pickuphub","pickuphubname","hub","fmhub","originhub"]);
-}
-function sealReady(){
- const h=BIG.seal?.headers||[];
- resetSeal();$("sealFile").disabled=false;
- sealSelect("destKey",h,sealKeys);sealSelect("destHub",h,["destinationname","destinationhubname","destinationhub","destination","desthub","hubname","hub","destinationdccorrect","destinationdc"]);
-}
-$("goLive").onclick=()=>{showTab(2);planningTab("fm")};
 function mapDate(x){return new Date(x.time).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST"}
 async function fetchSeal(){
  if(sealFetch)return sealFetch;
@@ -704,35 +685,6 @@ async function fetchSeal(){
 }
 $("syncSeal").onclick=async()=>{resetSeal();await fetchSeal()};
 $("useCached").onchange=resetSeal;
-$("sealZip").onclick=()=>{
- if(!sealCompressed)return;
- const a=document.createElement("a"),url=URL.createObjectURL(sealCompressed);a.download=BIG.seal.file.name+".gz";a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
-};
-$("sealFile").onchange=async function(){
- const f=this.files[0],info=$("sealInfo");sealCompressed=null;BIG.seal=null;sealReady();$("sealZip").disabled=true;info.textContent="";
- if(!f)return;
- this.disabled=true;
- try{
-  const csv=/\.csv$/i.test(f.name);
-  if(!csv&&f.size>150*1048576)throw Error("Please save this Excel file as CSV first.");
-  info.textContent="Compressing destination file…";
-  if(window.CompressionStream&&window.DecompressionStream)sealCompressed=await new Response(f.stream().pipeThrough(new CompressionStream("gzip"))).blob();
-  const source=sealCompressed?{name:f.name,size:f.size,stream:()=>sealCompressed.stream().pipeThrough(new DecompressionStream("gzip"))}:f;
-  let headers=[],rows=0,data;
-  if(csv)await scanCsv(source,(_,h)=>headers=h,()=>rows++,p=>info.textContent="Reading file… "+p+"%");
-  else{
-   const wb=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:"array"});
-   data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
-   headers=Object.keys(data[0]||{});rows=data.length;
-  }
-  if(!rows)throw Error("No data rows found.");
-  BIG.seal={file:source,headers,rows,data};
-  const size=b=>sNum(Math.ceil(b.size/1024))+" KB";
-  info.textContent=sNum(rows)+" rows · "+size(f)+(sealCompressed?" → "+size(sealCompressed):" · Compression unavailable");
-  $("sealZip").disabled=!sealCompressed;
- }catch(e){info.textContent=e.message}
- finally{sealReady()}
-};
 async function sealRead(B,i,j,fn,label){
  if(i===j)throw Error("Choose different columns for "+label);
  if(B.data)B.data.forEach(r=>fn(r[B.headers[i]],r[B.headers[j]]));
@@ -800,14 +752,16 @@ $("sealCopy").onclick=function(){doCopy([$("sealCard")],this,"Copy")};
 $("sealImg").onclick=function(){doImg($("sealCard"),this,"Image","Pickup-hub-seal-summary")};
 $("sealRun").onclick=async function(){
  resetSeal();
- const L=BIG.live,D=BIG.seal;
- if(!L||!D){statSeal.textContent="Load FM Live Data and the destination file first.";return}
- const keys=["liveKey","liveHub","destKey","destHub"];
- if(keys.some(k=>!$(k).value)){statSeal.textContent="Select all four columns first.";return}
- const [a,b,c,d]=keys.map(k=>Number($(k).value));
- const controls=[...keys,"sealRun","sealFile","syncSeal","useCached","f5","gl","f7"].map($);
+ const L=BIG.live,D=BIG.plan;
+ if(!L||!D){statSeal.textContent="Upload FM Planning Data and FM Live Data in Upstream Planning → FM Planning & Live first.";return}
+ const awb=["awbnumber","awbno","awb","waybillnumber"];
+ const a=sealColumn(L,awb),b=sealColumn(L,["hub","pickuphub","pickuphubname","fmhub","originhub"]);
+ const c=sealColumn(D,awb),d=sealColumn(D,["destinationhub","destinationhubname","destinationname","desthub","destination"]);
+ if(a<0||b<0){statSeal.textContent="FM Live Data requires awb_number and hub.";return}
+ if(c<0||d<0){statSeal.textContent="FM Planning Data requires awb_number and Destination_hub for seal mapping.";return}
+ const controls=["sealRun","syncSeal","useCached","f4","f5","gl","f7"].map($);
  const held=controls.map(x=>x.disabled);
- if($("gl").disabled||$("f5").disabled){statSeal.textContent="Wait for FM Live processing to finish.";return}
+ if($("gl").disabled||$("f5").disabled||$("f4").disabled){statSeal.textContent="Wait for FM Live processing to finish.";return}
  controls.forEach(x=>x.disabled=true);
  try{
   const cached=$("useCached").checked,ref=cached?sealCache:await fetchSeal();
@@ -846,7 +800,7 @@ $("sealRun").onclick=async function(){
  }catch(e){statSeal.textContent=e.message}
  finally{controls.forEach((x,i)=>x.disabled=held[i])}
 };
-liveReady();sealReady();
+
 </script>
 </body>
 </html>
