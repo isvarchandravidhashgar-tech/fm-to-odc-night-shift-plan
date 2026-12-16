@@ -891,6 +891,7 @@ function delayValue(i,total){
 for(const i of [0,1])$("delay"+i).oninput=paintSeal;
 $("delayReset").onclick=()=>{$("delay0").value=$("delay1").value="";paintSeal()};
 for(const id of ["f4","f5"])$(id).addEventListener("change",()=>{$("delay0").value=$("delay1").value=""});
+const sealHubLimits=[0,0];
 function paintSeal(){
  if(!sealData)return;
  const pct=$("sealPct").valueAsNumber;
@@ -927,13 +928,18 @@ function paintSeal(){
   addCSV(site,"Grand Total",raw,adjusted,delay);
   let html='<table><thead><tr><th>Pickup Hub</th>'+types.map(th).join("")+th("Grand Total")+'</tr></thead><tbody>';
   html+='<tr class="t"><td>Grand Total</td>'+adjusted.map(td).join("")+td(sum(adjusted))+'</tr>';
-  for(const i of ids){
+  const limit=sealHubLimits[s];
+  const ranked=ids.map(i=>({i,count:picked.reduce((n,col)=>n+col[i],0)})).sort((a,b)=>b.count-a.count||a.i-b.i);
+  const shown=limit?Math.min(limit,ids.length):ids.length;
+  const scope=shown+" of "+ids.length+" hubs · Grand Total includes all hubs";
+  for(const [rank,{i}] of ranked.entries()){
    const row=picked.map(col=>col[i]);
-   html+='<tr><td>'+esc(hubs[i])+'</td>'+row.map(td).join("")+td(sum(row))+'</tr>';
+   if(rank<shown)html+='<tr><td>'+esc(hubs[i])+'</td>'+row.map(td).join("")+td(sum(row))+'</tr>';
    addCSV(site,hubs[i],actual[i],row)
   }
-  card.dataset.t=site+" · Seal Type Summary · "+pct+"%"+caption;
-  card.innerHTML='<h3>'+site+' <button class="cp">Copy</button> <button class="ci">Image</button></h3><p class="sub">'+ids.length+' hubs · '+sNum(sum(raw))+' actual · FM picked '+pct+'%'+caption+'</p><div class="wrap">'+html+'</tbody></table></div>';
+  card.dataset.t=site+" · Seal Type Summary · "+pct+"%"+caption+" · "+scope;
+  card.innerHTML='<h3>'+site+' <button class="cp">Copy</button> <button class="ci">Image</button> <select data-html2canvas-ignore="true" aria-label="'+site+' pickup hub limit">'+[0,10,15,20,25].map(n=>'<option value="'+n+'"'+(n===limit?' selected':'')+'>'+(n?'Top '+n:'All Hubs')+'</option>').join("")+'</select></h3><p class="sub">'+scope+' · '+sNum(sum(raw))+' actual · FM picked '+pct+'%'+caption+'</p><div class="wrap">'+html+'</tbody></table></div>';
+  card.querySelector("select").onchange=function(){sealHubLimits[s]=Number(this.value);paintSeal()};
   card.querySelector(".cp").onclick=function(){doCopy([card],this,"Copy")};
   card.querySelector(".ci").onclick=function(){doImg(card,this,"Image",s?"Bilaspur-Seals":"ONE-NCR-Seals")};
  });
