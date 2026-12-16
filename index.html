@@ -140,6 +140,11 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <button id="sealRun">Generate Seal Summary</button>
 <p role="status" id="sealStatus"></p>
 <div id="sealResults" hidden>
+<div style="margin:10px 0 16px">
+<button id="sealFull">Download AWB Data</button>
+<button id="sealNA">Download #N/A Data</button>
+<button id="sealSummaryCSV">Download Summary</button>
+<p class="sub">AWB files contain actual FM Live records. The summary compares actual counts with estimated pickups at your selected percentage.</p></div>
 <div id="sealStats" class="kpis"></div>
 <div class="card" style="margin:14px 0" id="sealCard">
 <h3>Pickup hub by seal type <button class="cp" id="sealCopy">Copy</button> <button class="ci" id="sealImg">Image</button></h3>
@@ -740,6 +745,26 @@ function allocate(values,percent,target){
  for(let i=0;i<left;i++)out[order[i][0]]++;
  return out
 }
+function sealCSV(){
+ const parts=["\uFEFF"];let buffer="";
+ function cell(v){
+  let s=String(v??"");
+  if(/^\s*[=+@-]/.test(s))s="'"+s;
+  return '"'+s.replace(/"/g,'""')+'"';
+ }
+ return {
+  add(row){buffer+=row.map(cell).join(",")+"\r\n";if(buffer.length>524288){parts.push(new Blob([buffer]));buffer=""}},
+  finish(){return new Blob([...parts,buffer],{type:"text/csv;charset=utf-8"})}
+ }
+}
+function downloadSeal(blob,name){
+ const url=URL.createObjectURL(blob),link=document.createElement("a");
+ link.href=url;link.download=name+".csv";document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000)
+}
+$("sealFull").onclick=()=>downloadSeal(sealData.full,"Seal-AWB-Actual");
+$("sealNA").onclick=()=>downloadSeal(sealData.unmapped,"Seal-Unmapped-AWBs");
+$("sealSummaryCSV").onclick=()=>downloadSeal(sealData.summary,"Seal-Summary-"+sealData.pct+"pct");
 function paintSeal(){
  if(!sealData)return;
  const pct=$("sealPct").valueAsNumber;
@@ -749,6 +774,12 @@ function paintSeal(){
  const actual=hubs.map(h=>types.map(t=>groups.get(h).m.get(t)||0));
  const sums=types.map((_,j)=>actual.reduce((n,r)=>n+r[j],0)),grand=Math.round(total*pct/100);
  const targets=allocate(sums,pct,grand),picked=types.map((_,j)=>allocate(actual.map(r=>r[j]),pct,targets[j]));
+ const summary=sealCSV();
+ summary.add(["Pickup Hub",...types.flatMap(t=>[t+" Actual",t+" "+pct+"%"]),"Grand Total Actual","Grand Total "+pct+"%"]);
+ hubs.forEach((h,i)=>summary.add([h,...actual[i].flatMap((n,j)=>[n,picked[j][i]]),groups.get(h).n,picked.reduce((t,col)=>t+col[i],0)]));
+ summary.add(["Grand Total",...sums.flatMap((n,j)=>[n,targets[j]]),total,grand]);
+ sealData.summary=summary.finish();sealData.pct=pct;
+ $("sealNA").disabled=!miss;
  const kpi=(k,n)=>'<div class="kpi"><div class="kl">'+esc(k)+'</div><div class="kv">'+sNum(n)+'</div></div>';
  $("sealStats").innerHTML=kpi("FM Live rows",total)+kpi("Pickup hubs",hubs.length)+kpi("Unmapped · actual",miss)+kpi("Picked at "+pct+"%",grand);
  const th=t=>'<th class="n">'+esc(t)+'</th>',td=n=>'<td class="n">'+sNum(n)+'</td>';
@@ -784,26 +815,34 @@ $("sealRun").onclick=async function(){
   const lookup=new Map(ref.rows),needed=new Set(),matched=new Map(),labels=new Map();
   statSeal.textContent="Reading FM Live…";
   await sealRead(L,a,b,x=>{const k=norm(x);if(k)needed.add(k)},"FM Live");
+  const originalDest=new Map();
   await sealRead(D,c,d,(x,y)=>{
    const k=norm(x),dest=sealNorm(y);
    if(!needed.has(k)||!dest||dest==="#n/a")return;
+   if(!originalDest.has(dest))originalDest.set(dest,String(y).trim());
    matched.set(k,matched.has(k)&&matched.get(k)!==dest?null:dest)
   },"Matching destinations");
   const groups=new Map(),details={"Missing AWB":0,"No destination found":0,"Conflicting destinations":0,"No seal in sheet":0,"Conflicting seals":0};
+  needed.clear();
+  const fullCSV=sealCSV(),naCSV=sealCSV();
+  const fields=["FM_Live_Record","awb_number","Pickup_Hub","Destination_hub","Seal_Type","Mapping_Status"];
+  fullCSV.add(fields);naCSV.add(fields);
   let total=0,miss=0;
   await sealRead(L,a,b,(x,y)=>{
    const k=norm(x),dest=matched.get(k),v=lookup.get(dest);
-   let t=v;
-   if(!v){t="#N/A";miss++;details[!k?"Missing AWB":dest===null?"Conflicting destinations":!dest?"No destination found":v===null?"Conflicting seals":"No seal in sheet"]++}
+   let t=v,reason="Mapped";
+   if(!v){t="#N/A";miss++;reason=!k?"Missing AWB":dest===null?"Conflicting destinations":!dest?"No destination found":v===null?"Conflicting seals":"No seal in sheet";details[reason]++}
    const h=String(y??"").trim()||"(blank)",key=sealNorm(h);
    if(!labels.has(key))labels.set(key,h);
    const name=labels.get(key);
+   const record=[total+1,x,h,originalDest.get(dest)||"",t,reason];
+   fullCSV.add(record);if(!v)naCSV.add(record);
    if(!groups.has(name))groups.set(name,{n:0,m:new Map()});
    const g=groups.get(name);g.n++;g.m.set(t,(g.m.get(t)||0)+1);total++
   },"Grouping pickup hubs");
   if(!total)throw Error("FM Live has no rows.");
   const types=[...new Set(lookup.values())].filter(Boolean).sort();if(miss)types.push("#N/A");
-  sealData={groups,types,total,miss,details,stamp:(cached?"saved ":"")+mapDate(ref)};paintSeal()
+  sealData={groups,types,total,miss,details,full:fullCSV.finish(),unmapped:naCSV.finish(),stamp:(cached?"saved ":"")+mapDate(ref)};paintSeal()
  }catch(e){statSeal.textContent=e.message}
  finally{controls.forEach((x,i)=>x.disabled=held[i])}
 };
