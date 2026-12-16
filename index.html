@@ -132,6 +132,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <label id="cacheChoice" hidden><input type="checkbox" id="useCached"> Use last saved mapping</label>
 <label>FM picked (%)<input type="number" min="0" max="100" step="0.01" value="90" id="sealPct" style="width:85px"></label></div>
 </div>
+<div class="card" style="margin:12px 0"><a id="largeLink" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1vSSGlLovcpuD-BDUjp1T7ZYELgbXvlRFD1IOXH4nFwU/edit?gid=555628075#gid=555628075">Brown / Large · AWB sheet</a> <span id="largeInfo" role="status">Every run checks all tabs with an AWB header.</span></div>
 <button id="sealRun">Generate Seal Summary</button>
 <p role="status" id="sealStatus"></p>
 <div id="sealResults" hidden>
@@ -641,12 +642,74 @@ $("go").addEventListener("click",function(){
     drawCities();AGG={rows:rows,nodest:(da<0||va<0),data:AG};render2();$("go").disabled=false;$("msg").textContent="Done. "+rows.toLocaleString()+" rows checked";
   },30);
 });
+const largeRoot=$("largeLink").href.split("/edit")[0];
+async function readLargeTabs(needed){
+ const info=$("largeInfo"),hits=new Map(),skipped=[];
+ const controller=new AbortController();
+ async function read(url,consume){
+  for(let attempt=0;attempt<2;attempt++){
+   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(150000)]);
+   try{
+    const r=await fetch(url,{signal,cache:"no-store",credentials:"omit"});
+    if(!r.ok)throw Error("HTTP "+r.status);
+    return await consume(r);
+   }catch(e){
+    if(attempt||controller.signal.aborted)throw e;
+    await new Promise(resolve=>setTimeout(resolve,1400));
+   }
+  }
+ }
+ info.textContent="Checking all Google Sheet tabs…";
+ const html=await read(largeRoot+"/htmlview",r=>r.text());
+ const tabs=new Map();
+ for(const m of html.matchAll(/items\.push\(\{name:\s*"((?:\\.|[^"\\])*)",\s*pageUrl:[^}]*?gid:\s*"(\d+)"/g)){
+  tabs.set(m[2],m[1].replace(/\\x([a-f0-9]{2})/gi,(_,v)=>String.fromCharCode(parseInt(v,16))));
+ }
+ if(!tabs.size||tabs.size!==(html.match(/items\.push\(\{name:/g)||[]).length)throw Error("Cannot verify the AWB sheet tab list. Check sharing and retry.");
+ const queue=[...tabs];let done=0,used=0;
+ async function worker(){
+  while(queue.length&&!controller.signal.aborted){
+   const [gid,name]=queue.shift();
+   try{
+    const base=largeRoot+"/gviz/tq?tqx=out:csv&gid="+gid+"&headers=1";
+    const head=await read(base+"&range=A1:AZ1",async r=>{
+     const text=(await r.text()).trim();
+     if(text.startsWith("<"))throw Error("Sheet access required");
+     return parseQ(text).map(nk);
+    });
+    const idx=head.findIndex(h=>["awb","awbnumber","awbno","waybillnumber"].includes(h));
+    if(idx<0){skipped.push(name)}
+    else{
+     const col=(idx>=26?"A":"")+String.fromCharCode(65+idx%26);
+     await read(base+"&tq=select%20"+col,async r=>{
+      let valid=false;
+      await scanCsv({stream:()=>r.body,size:1},h=>{valid=h.length===1&&nk(h[0])===head[idx]},row=>{
+       if(!valid)return;
+       const k=norm(row[0]);if(k&&needed.has(k)){
+        const prior=hits.get(k);if(!prior||prior.gid>Number(gid))hits.set(k,{gid:Number(gid),name});
+       }
+      },()=>{});
+      if(!valid)throw Error("Unexpected AWB column");
+     });
+     used++;
+    }
+    info.textContent="Checked "+(++done)+" / "+tabs.size+" tabs · "+sNum(hits.size)+" unique AWBs matched";
+   }catch(e){throw Error(name+" — "+e.message)}
+  }
+ }
+ try{await Promise.all([worker(),worker(),worker()])}
+ catch(e){controller.abort();info.textContent="Incomplete AWB check. Generate again.";throw Error("AWB sheet check failed: "+e.message)}
+ if(!used)throw Error("No AWB headers found in the workbook.");
+ info.textContent=used+" AWB tabs checked · "+sNum(hits.size)+" unique AWBs matched"+(skipped.length?" · No AWB column: "+skipped.join(", "):"");
+ return hits;
+}
+
 const sealURL=$("sheetLink").href.split("/edit")[0]+"/gviz/tq?tqx=out:csv&gid=0&headers=1";
 const cacheKey="fmSeal:"+sealURL,statSeal=$("sealStatus"),resultSeal=$("sealResults");
 let sealData=null,sealCache=null,sealFetch=null;
 const sNum=n=>n.toLocaleString("en-US"),sealNorm=s=>norm(s).replace(/\s+/g," ");
 try{sealCache=JSON.parse(localStorage.getItem(cacheKey))}catch{}
-function resetSeal(){sealData=null;resultSeal.hidden=true;statSeal.textContent=""}
+function resetSeal(){$("largeInfo").textContent="Every run checks all tabs with an AWB header.";sealData=null;resultSeal.hidden=true;statSeal.textContent=""}
 function sealColumn(source,aliases){
  const headers=source.headers.map(nk);
  for(const alias of aliases){const index=headers.indexOf(alias);if(index>=0)return index}
@@ -745,7 +808,7 @@ function paintSeal(){
  $("sealCaption").textContent="FM picked "+pct+"% · Applied to each seal type at every pickup hub · Mapping "+stamp;
  $("sealCard").dataset.t="Pickup hub by seal type · "+pct+"%";
  $("sealAudit").innerHTML="<h3>#N/A breakdown · actual rows</h3>"+tbl("Reason","Count",Object.entries(details),miss);
- statSeal.textContent="Priority shipments use Brown. Other rows use destination mapping. Totals include #N/A.";resultSeal.hidden=false
+ statSeal.textContent="Priority or AWB sheet match → Brown / Large. Other rows use destination mapping. Totals include #N/A.";resultSeal.hidden=false
 }
 $("sealPct").oninput=paintSeal;
 $("sealCopy").onclick=function(){doCopy([$("sealCard")],this,"Copy")};
@@ -771,6 +834,8 @@ $("sealRun").onclick=async function(){
   const lookup=new Map(ref.rows),needed=new Set(),matched=new Map(),labels=new Map();
   statSeal.textContent="Reading FM Live…";
   await sealRead(L,a,b,x=>{const k=norm(x);if(k)needed.add(k)},"FM Live");
+  statSeal.textContent="Matching FM Live against the AWB workbook…";
+  const largeHits=await readLargeTabs(needed);
   const originalDest=new Map();
   await sealRead(D,c,d,(x,y)=>{
    const k=norm(x),dest=sealNorm(y);
@@ -781,24 +846,25 @@ $("sealRun").onclick=async function(){
   const groups=new Map(),details={"Missing AWB":0,"No destination found":0,"Conflicting destinations":0,"No seal in sheet":0,"Conflicting seals":0};
   needed.clear();
   const fullCSV=sealCSV(),naCSV=sealCSV();
-  const fields=["FM_Live_Record","awb_number","Pickup_Hub","Destination_hub","Seal_Type","Mapping_Status","client_type"];
+  const fields=["FM_Live_Record","awb_number","Pickup_Hub","Destination_hub","Seal_Type","Mapping_Status","client_type","Matched_AWB_Tab"];
   fullCSV.add(fields);naCSV.add(fields);
   let total=0,miss=0;
   await sealRead(L,a,b,(x,y,client)=>{
    const k=norm(x),dest=matched.get(k),v=lookup.get(dest);
    const priority=norm(client)==="priority";
-   let t=priority?"Brown":v,reason=priority?"Priority override":"Mapped";
-   if(!priority&&!v){t="#N/A";miss++;reason=!k?"Missing AWB":dest===null?"Conflicting destinations":!dest?"No destination found":v===null?"Conflicting seals":"No seal in sheet";details[reason]++}
+   const hit=largeHits.get(k);
+   let t=priority||hit?"Brown / Large":v,reason=priority&&hit?"Priority + AWB sheet":priority?"Priority override":hit?"AWB sheet":"Mapped";
+   if(!priority&&!hit&&!v){t="#N/A";miss++;reason=!k?"Missing AWB":dest===null?"Conflicting destinations":!dest?"No destination found":v===null?"Conflicting seals":"No seal in sheet";details[reason]++}
    const h=String(y??"").trim()||"(blank)",key=sealNorm(h);
    if(!labels.has(key))labels.set(key,h);
    const name=labels.get(key);
-   const record=[total+1,x,h,originalDest.get(dest)||"",t,reason,client];
+   const record=[total+1,x,h,originalDest.get(dest)||"",t,reason,client,hit?.name||""];
    fullCSV.add(record);if(t==="#N/A")naCSV.add(record);
    if(!groups.has(name))groups.set(name,{n:0,m:new Map()});
    const g=groups.get(name);g.n++;g.m.set(t,(g.m.get(t)||0)+1);total++
   },"Grouping pickup hubs",clientIndex);
   if(!total)throw Error("FM Live has no rows.");
-  const types=[...new Set([...lookup.values(),"Brown"])].filter(Boolean).sort();if(miss)types.push("#N/A");
+  const types=[...new Set([...lookup.values(),"Brown / Large"])].filter(Boolean).sort();if(miss)types.push("#N/A");
   sealData={groups,types,total,miss,details,full:fullCSV.finish(),unmapped:naCSV.finish(),stamp:(cached?"saved ":"")+mapDate(ref)};paintSeal()
  }catch(e){statSeal.textContent=e.message}
  finally{controls.forEach((x,i)=>x.disabled=held[i])}
