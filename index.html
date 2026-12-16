@@ -685,10 +685,10 @@ async function fetchSeal(){
 }
 $("syncSeal").onclick=async()=>{resetSeal();await fetchSeal()};
 $("useCached").onchange=resetSeal;
-async function sealRead(B,i,j,fn,label){
+async function sealRead(B,i,j,fn,label,extra=-1){
  if(i===j)throw Error("Choose different columns for "+label);
- if(B.data)B.data.forEach(r=>fn(r[B.headers[i]],r[B.headers[j]]));
- else await scanCsv(B.file,()=>{},r=>fn(r[i],r[j]),p=>statSeal.textContent=label+" · "+p+"%");
+ if(B.data)B.data.forEach(r=>fn(r[B.headers[i]],r[B.headers[j]],extra<0?"":r[B.headers[extra]]));
+ else await scanCsv(B.file,()=>{},r=>fn(r[i],r[j],extra<0?"":r[extra]),p=>statSeal.textContent=label+" · "+p+"%");
 }
 function allocate(values,percent,target){
  const raw=values.map(v=>v*percent/100),out=raw.map(Math.floor);
@@ -745,7 +745,7 @@ function paintSeal(){
  $("sealCaption").textContent="FM picked "+pct+"% · Applied to each seal type at every pickup hub · Mapping "+stamp;
  $("sealCard").dataset.t="Pickup hub by seal type · "+pct+"%";
  $("sealAudit").innerHTML="<h3>#N/A breakdown · actual rows</h3>"+tbl("Reason","Count",Object.entries(details),miss);
- statSeal.textContent="Each FM Live row counts once. #N/A is included in the totals.";resultSeal.hidden=false
+ statSeal.textContent="Priority shipments use Brown. Other rows use destination mapping. Totals include #N/A.";resultSeal.hidden=false
 }
 $("sealPct").oninput=paintSeal;
 $("sealCopy").onclick=function(){doCopy([$("sealCard")],this,"Copy")};
@@ -755,6 +755,8 @@ $("sealRun").onclick=async function(){
  const L=BIG.live,D=BIG.plan;
  if(!L||!D){statSeal.textContent="Upload FM Planning Data and FM Live Data in Upstream Planning → FM Planning & Live first.";return}
  const awb=["awbnumber","awbno","awb","waybillnumber"];
+ const clientIndex=sealColumn(L,["clienttype"]);
+ if(clientIndex<0){statSeal.textContent="FM Live Data needs client_type to identify Priority shipments. Please upload a file with this column.";return}
  const a=sealColumn(L,awb),b=sealColumn(L,["hub","pickuphub","pickuphubname","fmhub","originhub"]);
  const c=sealColumn(D,awb),d=sealColumn(D,["destinationhub","destinationhubname","destinationname","desthub","destination"]);
  if(a<0||b<0){statSeal.textContent="FM Live Data requires awb_number and hub.";return}
@@ -779,23 +781,24 @@ $("sealRun").onclick=async function(){
   const groups=new Map(),details={"Missing AWB":0,"No destination found":0,"Conflicting destinations":0,"No seal in sheet":0,"Conflicting seals":0};
   needed.clear();
   const fullCSV=sealCSV(),naCSV=sealCSV();
-  const fields=["FM_Live_Record","awb_number","Pickup_Hub","Destination_hub","Seal_Type","Mapping_Status"];
+  const fields=["FM_Live_Record","awb_number","Pickup_Hub","Destination_hub","Seal_Type","Mapping_Status","client_type"];
   fullCSV.add(fields);naCSV.add(fields);
   let total=0,miss=0;
-  await sealRead(L,a,b,(x,y)=>{
+  await sealRead(L,a,b,(x,y,client)=>{
    const k=norm(x),dest=matched.get(k),v=lookup.get(dest);
-   let t=v,reason="Mapped";
-   if(!v){t="#N/A";miss++;reason=!k?"Missing AWB":dest===null?"Conflicting destinations":!dest?"No destination found":v===null?"Conflicting seals":"No seal in sheet";details[reason]++}
+   const priority=norm(client)==="priority";
+   let t=priority?"Brown":v,reason=priority?"Priority override":"Mapped";
+   if(!priority&&!v){t="#N/A";miss++;reason=!k?"Missing AWB":dest===null?"Conflicting destinations":!dest?"No destination found":v===null?"Conflicting seals":"No seal in sheet";details[reason]++}
    const h=String(y??"").trim()||"(blank)",key=sealNorm(h);
    if(!labels.has(key))labels.set(key,h);
    const name=labels.get(key);
-   const record=[total+1,x,h,originalDest.get(dest)||"",t,reason];
-   fullCSV.add(record);if(!v)naCSV.add(record);
+   const record=[total+1,x,h,originalDest.get(dest)||"",t,reason,client];
+   fullCSV.add(record);if(t==="#N/A")naCSV.add(record);
    if(!groups.has(name))groups.set(name,{n:0,m:new Map()});
    const g=groups.get(name);g.n++;g.m.set(t,(g.m.get(t)||0)+1);total++
-  },"Grouping pickup hubs");
+  },"Grouping pickup hubs",clientIndex);
   if(!total)throw Error("FM Live has no rows.");
-  const types=[...new Set(lookup.values())].filter(Boolean).sort();if(miss)types.push("#N/A");
+  const types=[...new Set([...lookup.values(),"Brown"])].filter(Boolean).sort();if(miss)types.push("#N/A");
   sealData={groups,types,total,miss,details,full:fullCSV.finish(),unmapped:naCSV.finish(),stamp:(cached?"saved ":"")+mapDate(ref)};paintSeal()
  }catch(e){statSeal.textContent=e.message}
  finally{controls.forEach((x,i)=>x.disabled=held[i])}
