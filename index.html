@@ -87,6 +87,13 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 .sealSite th:first-child{min-width:110px}
 .sealSite .t td{background:#ddf2e7;color:#004537}
 @media(max-width:1150px){.sealSites{grid-template-columns:1fr}}
+#t3 .sealSite table .n{text-align:center;vertical-align:middle;font-variant-numeric:tabular-nums}
+.sealSites.single{grid-template-columns:minmax(0,1fr)}
+#sealVisibility{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+#sealVisibility button{margin:0;padding:8px 14px;font-size:13px}
+#sealVisibility button[aria-expanded="false"]{background:var(--lime);color:#173b2f}
+#delayBox{margin:12px 0}#delayBox input{max-width:45%;padding:8px;border:1px solid var(--bd);border-radius:6px;text-align:center;font-weight:700}
+#delayBox small{color:#006350;font-weight:600}#delayBox input[aria-invalid=true]{border-color:#b42318}
 </style>
 </head>
 <body>
@@ -140,7 +147,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <label id="cacheChoice" hidden><input type="checkbox" id="useCached"> Use last saved mapping</label>
 <label>FM picked (%)<input type="number" min="0" max="100" step="0.01" value="90" id="sealPct" style="width:85px"></label></div>
 </div>
-<div class="card" style="margin:12px 0"><a id="largeLink" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1vSSGlLovcpuD-BDUjp1T7ZYELgbXvlRFD1IOXH4nFwU/edit?gid=555628075#gid=555628075">Brown / Large · AWB sheet</a> <span id="largeInfo" role="status">Every run checks all tabs with an AWB header.</span></div>
+<div class="card" style="margin:12px 0"><a id="largeLink" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1vSSGlLovcpuD-BDUjp1T7ZYELgbXvlRFD1IOXH4nFwU/edit?gid=555628075#gid=555628075">Brown / Large · AWB sheet</a> <button id="reloadAWB" class="cp">Refresh AWB list</button> <span id="largeInfo" role="status">All AWB tabs · Results reused for 5 minutes per FM Live file.</span></div>
 <button id="sealRun">Generate Seal Summary</button>
 <p role="status" id="sealStatus"></p>
 <div id="sealResults" hidden>
@@ -151,6 +158,17 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <p class="sub">AWB files contain actual FM Live records. The summary compares actual counts with estimated pickups at your selected percentage.</p></div>
 <div id="sealStats" class="kpis"></div>
 <p id="sealCaption"></p><div><span id="sealHubNote"></span> <button id="editFM" class="cp">Edit FM Hubs</button></div>
+<div class="card" id="delayBox">
+<h3>Delayed / not received load</h3>
+<p class="sub">Enter 30K or 30000. Only grand totals change, in proportion to picked counts including #N/A. Pickup hub rows stay unchanged.</p>
+<div class="up"><div><label>ONE NCR <input id="delay0" list="delayOptions" placeholder="0" autocomplete="off"></label><small id="delayNote0" role="status"></small></div>
+<div><label>NCR Bilaspur DC <input id="delay1" list="delayOptions" placeholder="0" autocomplete="off"></label><small id="delayNote1" role="status"></small></div></div>
+<datalist id="delayOptions"><option value="10K"></option><option value="20K"></option><option value="25K"></option><option value="30K"></option><option value="35K"></option><option value="40K"></option><option value="50K"></option></datalist>
+<button class="cp" id="delayReset">Reset delayed load</button></div>
+<div id="sealVisibility">
+<button id="toggleOne" aria-controls="sealSite0" aria-expanded="true">Hide ONE NCR</button>
+<button id="toggleBil" aria-controls="sealSite1" aria-expanded="true">Hide NCR Bilaspur DC</button>
+</div>
 <div class="sealSites"><div class="card sealSite" id="sealSite0"></div><div class="card sealSite" id="sealSite1"></div></div>
 <div class="card" id="sealAudit"></div>
 </div></section>
@@ -329,14 +347,14 @@ async function gzFile(file,btn,label){
 function bigBox(fid,oid,gid,key){
   $(fid).addEventListener("change",async function(){
     var f=this.files[0],o=$(oid),g=$(gid);BIG[key]=null;g.disabled=true;
-    if(key==="live"||key==="plan"){resetSeal();this.disabled=!!f;}
+    if(key==="live")cancelAwbs();if(key==="live"||key==="plan"){resetSeal();this.disabled=!!f;}
     if(!f){o.textContent="";return}
     var mb=(f.size/1048576).toFixed(1)+" MB";
     try{
       if(/\.csv$/i.test(f.name)){
-        var n=0,hd=[];
-        await scanCsv(f,function(h){hd=h},function(){n++},function(p){o.textContent="Reading "+f.name+"… "+p+"%"});
-        BIG[key]={file:f,rows:n,headers:hd};
+        var n=0,hd=[],awbIndex=-1,liveKeys=key==="live"?new Set():null;
+        await scanCsv(f,function(h){hd=h;if(liveKeys)awbIndex=sealColumn({headers:h},["awbnumber","awbno","awb","waybillnumber"])},function(r){n++;if(awbIndex>=0){const k=norm(r[awbIndex]);if(k)liveKeys.add(k)}},function(p){o.textContent="Reading "+f.name+"… "+p+"%"});
+        BIG[key]={file:f,rows:n,headers:hd,liveKeys};
         o.textContent="Loaded "+f.name+" ("+mb+"): "+n.toLocaleString()+" rows, "+hd.length+" columns";g.disabled=false;
       }else{
         if(f.size>150*1048576){o.textContent="This Excel file is too big for the browser ("+mb+"). Please save it as CSV and upload again.";return}
@@ -346,7 +364,7 @@ function bigBox(fid,oid,gid,key){
         o.textContent="Loaded "+f.name+" ("+mb+"): "+js.length.toLocaleString()+" rows";g.disabled=false;
       }
     }catch(e){o.textContent="Could not read this file: "+e.message}
-    finally{if(key==="live"||key==="plan"){this.disabled=false;resetSeal()}}
+    finally{if(key==="live"||key==="plan"){this.disabled=false;resetSeal();if(key==="live"&&BIG.live)awbStart(BIG.live)}}
   });
   $(gid).addEventListener("click",function(){if(BIG[key])gzFile(BIG[key].file,$(gid),"Download small copy (.gz)")});
 }
@@ -651,9 +669,48 @@ $("go").addEventListener("click",function(){
   },30);
 });
 const largeRoot=$("largeLink").href.split("/edit")[0];
-async function readLargeTabs(needed){
- const info=$("largeInfo"),hits=new Map(),skipped=[];
- const controller=new AbortController();
+let awbJob=null;
+function cancelAwbs(){
+ if(awbJob)awbJob.controller.abort();
+ awbJob=null;
+}
+function awbStart(L,force=false){
+ if(!L)return null;
+ if(!force&&awbJob?.live===L&&(!awbJob.finished||Date.now()-awbJob.finished<300000)){
+  $("largeInfo").textContent=awbJob.message;
+  return awbJob;
+ }
+ cancelAwbs();
+ const job={live:L,controller:new AbortController(),message:"Preparing AWB matches…",finished:0};
+ awbJob=job;
+ job.report=text=>{if(job===awbJob){job.message=text;$("largeInfo").textContent=text}};
+ job.report(job.message);
+ job.result=(async()=>{
+  const needed=L.liveKeys||new Set(),idx=sealColumn(L,["awbnumber","awbno","awb","waybillnumber"]);
+  if(idx<0)throw Error("FM Live AWB column missing.");
+  const add=x=>{const k=norm(x);if(k)needed.add(k)};
+  if(!L.liveKeys&&L.data)L.data.forEach(r=>add(r[L.headers[idx]]));
+  else if(!L.liveKeys)await scanCsv(L.file,()=>{},r=>add(r[idx]),p=>job.report("Indexing FM Live · "+p+"%"));
+  if(job.controller.signal.aborted)throw Error("File changed");
+  if(!needed.size)throw Error("No AWBs found in FM Live.");
+  job.needed=needed;
+  const hits=await readLargeTabs(needed,job);
+  job.finished=Date.now();
+  job.report(job.message+" · "+new Date().toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"})+" IST");
+  return {hits};
+ })().catch(error=>{
+  job.report("AWB check incomplete. "+error.message);
+  if(job===awbJob)awbJob=null;
+  return {error};
+ });
+ return job
+}
+$("reloadAWB").onclick=()=>{
+ if(!BIG.live){$("largeInfo").textContent="Upload FM Live Data first.";return}
+ resetSeal();awbStart(BIG.live,true);
+};
+async function readLargeTabs(needed,job){
+ const hits=new Map(),skipped=[],controller=job.controller;
  async function read(url,consume){
   for(let attempt=0;attempt<2;attempt++){
    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(150000)]);
@@ -663,11 +720,11 @@ async function readLargeTabs(needed){
     return await consume(r);
    }catch(e){
     if(attempt||controller.signal.aborted)throw e;
-    await new Promise(resolve=>setTimeout(resolve,1400));
+    await new Promise(resolve=>setTimeout(resolve,1200));
    }
   }
  }
- info.textContent="Checking all Google Sheet tabs…";
+ job.report("Checking AWB tabs…");
  const html=await read(largeRoot+"/htmlview",r=>r.text());
  const tabs=new Map();
  for(const m of html.matchAll(/items\.push\(\{name:\s*"((?:\\.|[^"\\])*)",\s*pageUrl:[^}]*?gid:\s*"(\d+)"/g)){
@@ -675,49 +732,72 @@ async function readLargeTabs(needed){
  }
  if(!tabs.size||tabs.size!==(html.match(/items\.push\(\{name:/g)||[]).length)throw Error("Cannot verify the AWB sheet tab list. Check sharing and retry.");
  const queue=[...tabs];let done=0,used=0;
+ const valid=x=>["awb","awbnumber","awbno","waybillnumber"].includes(nk(x));
+ function progress(){job.report("Checked "+done+" / "+tabs.size+" tabs · "+sNum(hits.size)+" unique AWBs matched")}
+ progress();
  async function worker(){
   while(queue.length&&!controller.signal.aborted){
-   const [gid,name]=queue.shift();
-   try{
-    const base=largeRoot+"/gviz/tq?tqx=out:csv&gid="+gid+"&headers=1";
-    const head=await read(base+"&range=A1:AZ1",async r=>{
-     const text=(await r.text()).trim();
-     if(text.startsWith("<"))throw Error("Sheet access required");
-     return parseQ(text).map(nk);
+   const [gid,name]=queue.shift(),source={gid:Number(gid),name};
+   const base=largeRoot+"/gviz/tq?tqx=out:csv&gid="+gid+"&headers=1";
+   async function checkColumn(col){
+    return read(base+"&tq=select%20"+col,async r=>{
+     const rd=r.body.getReader(),dec=new TextDecoder();
+     let tail="",header=false,batches=0;
+     const found=new Set();
+     function line(s){
+      s=s.trim();if(!s)return true;
+      if(!header){header=valid(s);return header}
+      const k=norm(s[0]==='"'?(s.includes('""')?parseQ(s)[0]:s.slice(1,-1)):s);
+      if(k&&needed.has(k))found.add(k);
+      return true
+     }
+     for(;;){
+      const part=await rd.read();
+      if(part.done)break;
+      const lines=(tail+dec.decode(part.value,{stream:true})).split("\n");tail=lines.pop();
+      for(const s of lines)if(!line(s)){await rd.cancel();return false}
+      if(++batches%32===0)await new Promise(resolve=>setTimeout(resolve,0));
+     }
+     if(!line(tail+dec.decode())||!header)return false;
+     for(const k of found){const prior=hits.get(k);if(!prior||prior.gid>source.gid)hits.set(k,source)}
+     return true
     });
-    const idx=head.findIndex(h=>["awb","awbnumber","awbno","waybillnumber"].includes(h));
-    if(idx<0){skipped.push(name)}
-    else{
-     const col=(idx>=26?"A":"")+String.fromCharCode(65+idx%26);
-     await read(base+"&tq=select%20"+col,async r=>{
-      let valid=false;
-      await scanCsv({stream:()=>r.body,size:1},h=>{valid=h.length===1&&nk(h[0])===head[idx]},row=>{
-       if(!valid)return;
-       const k=norm(row[0]);if(k&&needed.has(k)){
-        const prior=hits.get(k);if(!prior||prior.gid>Number(gid))hits.set(k,{gid:Number(gid),name});
-       }
-      },()=>{});
-      if(!valid)throw Error("Unexpected AWB column");
+   }
+   try{
+    const guess=gid==="555628075"?"C":/^\d{1,2}[- _/]+[a-z]{3,}/i.test(name)?"B":"";
+    let ok=false;
+    if(guess)try{ok=await checkColumn(guess)}catch(e){if(controller.signal.aborted)throw e}
+    if(!ok){
+     const head=await read(base+"&range=A1:AZ1",async r=>{
+      const text=(await r.text()).trim();
+      if(text.startsWith("<"))throw Error("Sheet access required");
+      return parseQ(text).map(nk);
      });
-     used++;
+     const idx=head.findIndex(valid);
+     if(idx<0)skipped.push(name);
+     else{
+      const col=(idx>=26?"A":"")+String.fromCharCode(65+idx%26);
+      ok=await checkColumn(col);
+      if(!ok)throw Error("Unexpected AWB header");
+     }
     }
-    info.textContent="Checked "+(++done)+" / "+tabs.size+" tabs · "+sNum(hits.size)+" unique AWBs matched";
+    if(ok)used++;
+    done++;progress();
    }catch(e){throw Error(name+" — "+e.message)}
   }
  }
- try{await Promise.all([worker(),worker(),worker()])}
- catch(e){controller.abort();info.textContent="Incomplete AWB check. Generate again.";throw Error("AWB sheet check failed: "+e.message)}
- if(!used)throw Error("No AWB headers found in the workbook.");
- info.textContent=used+" AWB tabs checked · "+sNum(hits.size)+" unique AWBs matched"+(skipped.length?" · No AWB column: "+skipped.join(", "):"");
+ try{await Promise.all(Array.from({length:Math.min(5,tabs.size)},worker))}
+ catch(e){controller.abort();throw e}
+ if(!used||done!==tabs.size)throw Error("Could not verify all AWB tabs.");
+ job.report(used+" AWB tabs checked · "+sNum(hits.size)+" unique AWBs matched"+(skipped.length?" · No AWB column: "+skipped.join(", "):""));
  return hits;
 }
-
 const sealURL=$("sheetLink").href.split("/edit")[0]+"/gviz/tq?tqx=out:csv&gid=0&headers=1";
 const cacheKey="fmSeal:"+sealURL,statSeal=$("sealStatus"),resultSeal=$("sealResults");
 let sealData=null,sealCache=null,sealFetch=null;
 const sNum=n=>n.toLocaleString("en-US"),sealNorm=s=>norm(s).replace(/\s+/g," ");
 try{sealCache=JSON.parse(localStorage.getItem(cacheKey))}catch{}
-function resetSeal(){$("largeInfo").textContent="Every run checks all tabs with an AWB header.";sealData=null;resultSeal.hidden=true;statSeal.textContent=""}
+function resetSeal(){$("largeInfo").textContent=awbJob?.message||"All AWB tabs · Results reused for 5 minutes per FM Live file.";sealData=null;resultSeal.hidden=true;statSeal.textContent=""}
 function sealColumn(source,aliases){
  const headers=source.headers.map(nk);
  for(const alias of aliases){const index=headers.indexOf(alias);if(index>=0)return index}
@@ -788,6 +868,29 @@ function downloadSeal(blob,name){
 $("sealFull").onclick=()=>downloadSeal(sealData.full,"Seal-AWB-Actual");
 $("sealNA").onclick=()=>downloadSeal(sealData.unmapped,"Seal-Unmapped-AWBs");
 $("sealSummaryCSV").onclick=()=>downloadSeal(sealData.summary,"Seal-Summary-"+sealData.pct+"pct");
+for(const [id,name] of [["toggleOne","ONE NCR"],["toggleBil","NCR Bilaspur DC"]]){
+ const btn=$(id),card=$(btn.getAttribute("aria-controls"));
+ btn.onclick=()=>{
+  card.hidden=!card.hidden;
+  btn.setAttribute("aria-expanded",String(!card.hidden));
+  btn.textContent=(card.hidden?"Unhide ":"Hide ")+name;
+  const grid=card.parentElement;
+  grid.classList.toggle("single",$("sealSite0").hidden!==$("sealSite1").hidden);
+  grid.hidden=$("sealSite0").hidden&&$("sealSite1").hidden;
+ };
+}
+function delayValue(i,total){
+ const el=$("delay"+i),note=$("delayNote"+i),s=el.value.trim().toUpperCase();
+ const n=!s?0:/^(?:[0-9]+(?:[.][0-9]+)?K|[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(s)?Number(s.replace(/[,K]/g,""))*(s.endsWith("K")?1000:1):NaN;
+ const valid=Number.isSafeInteger(n)&&n>=0&&n<=total;
+ el.setAttribute("aria-invalid",String(!valid));
+ note.style.color=valid?"":"#b42318";
+ note.textContent=valid?sNum(total)+" picked − "+sNum(n)+" delayed = "+sNum(total-n):"Enter 0 to "+sNum(total)+". No deduction applied.";
+ return valid?n:0;
+}
+for(const i of [0,1])$("delay"+i).oninput=paintSeal;
+$("delayReset").onclick=()=>{$("delay0").value=$("delay1").value="";paintSeal()};
+for(const id of ["f4","f5"])$(id).addEventListener("change",()=>{$("delay0").value=$("delay1").value=""});
 function paintSeal(){
  if(!sealData)return;
  const pct=$("sealPct").valueAsNumber;
@@ -808,32 +911,37 @@ function paintSeal(){
  note.textContent=hubSet.size?matched.size+" of "+hubSet.size+" pasted FM hubs matched ONE NCR. Remaining pickup hubs are assigned to Bilaspur.":"No FM hubs pasted. All pickup hubs are shown under Bilaspur.";
  const missing=[...hubSet].filter(h=>!matched.has(h));
  if(missing.length)note.textContent+=" Unmatched entries: "+missing.join(", ");
+ const net=types.map(()=>0);
  const summary=sealCSV(),sum=r=>r.reduce((a,b)=>a+b,0);
- summary.add(["DC","Pickup Hub",...types.flatMap(t=>[t+" Actual",t+" "+pct+"%"]),"Grand Total Actual","Grand Total "+pct+"%"]);
+ summary.add(["DC","Pickup Hub",...types.flatMap(t=>[t+" Actual",t+" "+pct+"%"]),"Grand Total Actual","Grand Total "+pct+"%","Delayed Load"]);
  const th=t=>'<th class="n">'+esc(t)+'</th>',td=n=>'<td class="n">'+sNum(n)+'</td>';
- const addCSV=(dc,h,a,p)=>summary.add([dc,h,...a.flatMap((n,j)=>[n,p[j]]),sum(a),sum(p)]);
+ const addCSV=(dc,h,a,p,delay="")=>summary.add([dc,h,...a.flatMap((n,j)=>[n,p[j]]),sum(a),sum(p),delay]);
  sites.forEach((site,s)=>{
   const ids=buckets[s],card=$("sealSite"+s);
   const raw=types.map((_,j)=>ids.reduce((n,i)=>n+actual[i][j],0));
   const adj=types.map((_,j)=>ids.reduce((n,i)=>n+picked[j][i],0));
-  addCSV(site,"Grand Total",raw,adj);
+  const before=sum(adj),delay=delayValue(s,before);
+  const adjusted=delay?allocate(adj,100*(before-delay)/before,before-delay):adj;
+  adjusted.forEach((v,j)=>net[j]+=v);
+  const caption=delay?" · "+sNum(before)+" picked − "+sNum(delay)+" delayed = "+sNum(before-delay)+" · Hub rows unchanged":"";
+  addCSV(site,"Grand Total",raw,adjusted,delay);
   let html='<table><thead><tr><th>Pickup Hub</th>'+types.map(th).join("")+th("Grand Total")+'</tr></thead><tbody>';
-  html+='<tr class="t"><td>Grand Total</td>'+adj.map(td).join("")+td(sum(adj))+'</tr>';
+  html+='<tr class="t"><td>Grand Total</td>'+adjusted.map(td).join("")+td(sum(adjusted))+'</tr>';
   for(const i of ids){
    const row=picked.map(col=>col[i]);
    html+='<tr><td>'+esc(hubs[i])+'</td>'+row.map(td).join("")+td(sum(row))+'</tr>';
    addCSV(site,hubs[i],actual[i],row)
   }
-  card.dataset.t=site+" · Seal Type Summary · "+pct+"%";
-  card.innerHTML='<h3>'+site+' <button class="cp">Copy</button> <button class="ci">Image</button></h3><p class="sub">'+ids.length+' hubs · '+sNum(sum(raw))+' actual · FM picked '+pct+'%</p><div class="wrap">'+html+'</tbody></table></div>';
+  card.dataset.t=site+" · Seal Type Summary · "+pct+"%"+caption;
+  card.innerHTML='<h3>'+site+' <button class="cp">Copy</button> <button class="ci">Image</button></h3><p class="sub">'+ids.length+' hubs · '+sNum(sum(raw))+' actual · FM picked '+pct+'%'+caption+'</p><div class="wrap">'+html+'</tbody></table></div>';
   card.querySelector(".cp").onclick=function(){doCopy([card],this,"Copy")};
   card.querySelector(".ci").onclick=function(){doImg(card,this,"Image",s?"Bilaspur-Seals":"ONE-NCR-Seals")};
  });
- addCSV("All DCs","Grand Total",sums,targets);
+ addCSV("All DCs","Grand Total",sums,net,grand-sum(net));
  sealData.summary=summary.finish();sealData.pct=pct;
  $("sealNA").disabled=!miss;
  const kpi=(k,n)=>'<div class="kpi"><div class="kl">'+esc(k)+'</div><div class="kv">'+sNum(n)+'</div></div>';
- $("sealStats").innerHTML=kpi("FM Live rows",total)+kpi("Pickup hubs",hubs.length)+kpi("Unmapped · actual",miss)+kpi("Picked at "+pct+"%",grand);
+ $("sealStats").innerHTML=kpi("FM Live rows",total)+kpi("Pickup hubs",hubs.length)+kpi("Unmapped · actual",miss)+kpi("Picked at "+pct+"%",grand)+(grand!==sum(net)?kpi("After delay",sum(net)):"");
  $("sealCaption").textContent="FM picked "+pct+"% · Applied to each seal type at every pickup hub · Mapping "+stamp;
  $("sealAudit").innerHTML="<h3>#N/A breakdown · actual rows</h3>"+tbl("Reason","Count",Object.entries(details),miss);
  statSeal.textContent="Priority or AWB sheet match → Brown / Large. Other rows use destination mapping. Totals include #N/A.";resultSeal.hidden=false
@@ -853,18 +961,19 @@ $("sealRun").onclick=async function(){
  const c=sealColumn(D,awb),d=sealColumn(D,["destinationhub","destinationhubname","destinationname","desthub","destination"]);
  if(a<0||b<0){statSeal.textContent="FM Live Data requires awb_number and hub.";return}
  if(c<0||d<0){statSeal.textContent="FM Planning Data requires awb_number and Destination_hub for seal mapping.";return}
- const controls=["sealRun","syncSeal","useCached","f4","f5","gl","f7"].map($);
+ const controls=["sealRun","reloadAWB","syncSeal","useCached","f4","f5","gl","f7"].map($);
  const held=controls.map(x=>x.disabled);
  if($("gl").disabled||$("f5").disabled||$("f4").disabled){statSeal.textContent="Wait for FM Live processing to finish.";return}
  controls.forEach(x=>x.disabled=true);
  try{
+  const job=awbStart(L);
   const cached=$("useCached").checked,ref=cached?sealCache:await fetchSeal();
   if(!ref)throw Error("No current mapping. Refresh the sheet or select a saved copy if available.");
-  const lookup=new Map(ref.rows),needed=new Set(),matched=new Map(),labels=new Map();
-  statSeal.textContent="Reading FM Live…";
-  await sealRead(L,a,b,x=>{const k=norm(x);if(k)needed.add(k)},"FM Live");
-  statSeal.textContent="Matching FM Live against the AWB workbook…";
-  const largeHits=await readLargeTabs(needed);
+  const lookup=new Map(ref.rows),matched=new Map(),labels=new Map();
+  if(!job.needed)await job.result;
+  const needed=job.needed;
+  if(!needed)throw (await job.result).error;
+  statSeal.textContent="Matching destinations…";
   const originalDest=new Map();
   await sealRead(D,c,d,(x,y)=>{
    const k=norm(x),dest=sealNorm(y);
@@ -873,7 +982,9 @@ $("sealRun").onclick=async function(){
    matched.set(k,matched.has(k)&&matched.get(k)!==dest?null:dest)
   },"Matching destinations");
   const groups=new Map(),details={"Missing AWB":0,"No destination found":0,"Conflicting destinations":0,"No seal in sheet":0,"Conflicting seals":0};
-  needed.clear();
+  statSeal.textContent="Finishing AWB checks…";
+  const {hits:largeHits,error}=await job.result;
+  if(error)throw error;
   const fullCSV=sealCSV(),naCSV=sealCSV();
   const fields=["FM_Live_Record","awb_number","Pickup_Hub","Destination_hub","Seal_Type","Mapping_Status","client_type","Matched_AWB_Tab"];
   fullCSV.add(fields);naCSV.add(fields);
