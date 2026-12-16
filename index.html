@@ -66,6 +66,16 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 #out .cities .t td{font-weight:800;color:#004d3d;background:#d3eee3}
 #out .cities h3{font-size:13px;letter-spacing:.04em}
 #t3 label{display:flex;align-items:center;justify-content:space-between;margin:8px 0;font-weight:600}#t3 select{width:54%;padding:7px}#t3[hidden]{display:none!important}
+#t3 [hidden]{display:none!important}
+#t3 .cp{margin:9px 6px 8px 0}
+#t3 .ok,#sealMapInfo{overflow-wrap:anywhere;line-height:1.6}
+#sealGrid td,#sealGrid th{white-space:nowrap}
+#sealGrid tr>*:nth-child(even){border-left:1px solid var(--bd)}
+#sealGrid tbody tr:not(.t) td:last-child{color:#006350;background:#eef8f3;font-weight:700}
+#sealGrid tbody tr:hover:not(.t){background:#f6f8e0}
+#sealGrid tr.t td{font-weight:800}
+#sealAudit{max-width:560px}
+#sheetLink{color:var(--ht)}
 </style>
 </head>
 <body>
@@ -111,19 +121,31 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <div class="side"><div class="col"><div id="rfw" hidden style="margin-bottom:10px"><label>Remarks filter: <select id="rf"></select></label> <label style="margin-left:18px">Volumetric multiplier: <select id="vm"><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></select></label></div><div id="out2"></div></div><div class="col"><div id="out3"></div></div></div>
 </section></div>
 <section id="t3" hidden>
-<p class="sub">Upload a CSV or Excel file to review seal types. Select an expected seal column only if your file includes one.</p>
 <div class="up">
-<div class="card"><h3>Seal Type Validation</h3>
-<input type="file" id="sealFile" accept=".csv,.xlsx,.xls,.xlsb">
-<div class="ok" id="sealInfo" role="status"></div>
-<button class="cp" style="margin:10px 0" id="sealZip" disabled>Download small copy (.gz)</button></div>
-<div class="card"><h3>Column selection</h3>
-<label>Seal type <select id="sealActual" disabled></select></label>
-<label>Expected seal type <select id="sealExpected" disabled></select></label>
-<button id="sealRun" disabled>Show counts</button>
-</div></div>
-<p id="sealStatus" role="status"></p><div class="grid" id="sealResults"></div>
-</section>
+<div class="card"><h3>1. FM Live Data</h3><div id="liveSealInfo" class="ok"></div>
+<button class="cp" id="goLive">Open FM Planning &amp; Live</button>
+<label>AWB number<select id="liveKey"></select></label><label>Pickup hub<select id="liveHub"></select></label></div>
+<div class="card"><h3>2. Destination file</h3>
+<input type="file" id="sealFile" accept=".csv,.xlsx,.xls,.xlsb"><div id="sealInfo" class="ok" role="status"></div>
+<button class="cp" id="sealZip" disabled>Download small copy (.gz)</button>
+<label>AWB number<select id="destKey"></select></label><label>Destination name<select id="destHub"></select></label>
+<small>Use CSV for Excel files over 150 MB.</small></div>
+<div class="card"><h3>3. Seal mapping</h3>
+<a id="sheetLink" href="https://docs.google.com/spreadsheets/d/1R6tixN_SjvHXNtZMH-6oiY1m-eeEGDgMZThOuX1USLU/edit?gid=0#gid=0" target="_blank" rel="noopener">Google Sheet · hub → Final</a>
+<p id="sealMapInfo" role="status">Updated from Google Sheets on each run.</p>
+<button id="syncSeal" class="cp">Refresh mapping</button>
+<label id="cacheChoice" hidden><input type="checkbox" id="useCached"> Use last saved mapping</label>
+<label>FM picked (%)<input type="number" min="0" max="100" step="0.01" value="90" id="sealPct" style="width:85px"></label></div>
+</div>
+<button id="sealRun">Generate Seal Summary</button>
+<p role="status" id="sealStatus"></p>
+<div id="sealResults" hidden>
+<div id="sealStats" class="kpis"></div>
+<div class="card" style="margin:14px 0" id="sealCard">
+<h3>Pickup hub by seal type <button class="cp" id="sealCopy">Copy</button> <button class="ci" id="sealImg">Image</button></h3>
+<p id="sealCaption"></p><div class="wrap" id="sealGrid"></div></div>
+<div class="card" id="sealAudit"></div>
+</div></section>
 </main>
 <script>
 var S={a:null,b:null};
@@ -207,7 +229,7 @@ async function doCopy(els,btn,label){
 async function doImg(el,btn,label,name){
   btn.textContent="Making image…";
   try{
-    var cv=await html2canvas(el,{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:el.closest("#out")?Math.min(3,15000/Math.max(1,el.scrollHeight),Math.sqrt(36000000/Math.max(1,el.scrollWidth*el.scrollHeight))):2,ignoreElements:function(e){return e.tagName==="BUTTON"}});
+    var cv=await html2canvas(el,{backgroundColor:getComputedStyle(document.body).backgroundColor,onclone:doc=>{if(el.id==="sealCard"){const card=doc.getElementById("sealCard");card.style.width=el.offsetWidth+"px";card.querySelector(".wrap").style.overflow="visible"}},width:el.id==="sealCard"?Math.max(el.offsetWidth,$("sealGrid").scrollWidth+40):undefined,scale:el.closest("#out")?Math.min(3,15000/Math.max(1,el.scrollHeight),Math.sqrt(36000000/Math.max(1,el.scrollWidth*el.scrollHeight))):2,ignoreElements:function(e){return e.tagName==="BUTTON"}});
     var blob=await new Promise(function(r){cv.toBlob(r,"image/png")});
     var done=false;
     try{await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);btn.textContent="Image copied ✓";done=true}catch(e){}
@@ -230,7 +252,7 @@ function showTab(n){
   $("tb"+i).classList.toggle("on",i===n);
   $("tb"+i).setAttribute("aria-pressed",String(i===n));
  }
- if(n===2)render2();
+ if(n===2)render2();if(n===3&&!sealCache&&!sealFetch)fetchSeal();
 }
 for(const i of [1,2,3])$("tb"+i).onclick=()=>showTab(i);
 
@@ -299,7 +321,7 @@ async function gzFile(file,btn,label){
 function bigBox(fid,oid,gid,key){
   $(fid).addEventListener("change",async function(){
     var f=this.files[0],o=$(oid),g=$(gid);BIG[key]=null;g.disabled=true;
-    if(key==="seal"){sealReady();this.disabled=!!f;}
+    if(key==="live"){liveReady();this.disabled=!!f;}
     if(!f){o.textContent="";return}
     var mb=(f.size/1048576).toFixed(1)+" MB";
     try{
@@ -316,7 +338,7 @@ function bigBox(fid,oid,gid,key){
         o.textContent="Loaded "+f.name+" ("+mb+"): "+js.length.toLocaleString()+" rows";g.disabled=false;
       }
     }catch(e){o.textContent="Could not read this file: "+e.message}
-    finally{if(key==="seal")sealReady()}
+    finally{if(key==="live"){this.disabled=false;liveReady()}}
   });
   $(gid).addEventListener("click",function(){if(BIG[key])gzFile(BIG[key].file,$(gid),"Download small copy (.gz)")});
 }
@@ -619,45 +641,173 @@ $("go").addEventListener("click",function(){
     drawCities();AGG={rows:rows,nodest:(da<0||va<0),data:AG};render2();$("go").disabled=false;$("msg").textContent="Done. "+rows.toLocaleString()+" rows checked";
   },30);
 });
-const sf=$("sealFile"),sa=$("sealActual"),se=$("sealExpected"),sr=$("sealRun"),ss=$("sealStatus"),so=$("sealResults");
-function sealReset(){
- so.replaceChildren();ss.textContent="";
- sr.textContent=se.value?"Compare seal types":"Show counts";
- sr.disabled=!sa.value||sa.value===se.value;
- if(sa.value&&sa.value===se.value)ss.textContent="Choose two different columns.";
+const sealURL=$("sheetLink").href.split("/edit")[0]+"/gviz/tq?tqx=out:csv&gid=0&headers=1";
+const cacheKey="fmSeal:"+sealURL,statSeal=$("sealStatus"),resultSeal=$("sealResults");
+let sealData=null,sealCache=null,sealFetch=null,sealCompressed=null;
+const sNum=n=>n.toLocaleString("en-US"),sealNorm=s=>norm(s).replace(/\s+/g," ");
+try{sealCache=JSON.parse(localStorage.getItem(cacheKey))}catch{}
+function resetSeal(){sealData=null;resultSeal.hidden=true;statSeal.textContent=""}
+function sealSelect(id,h,aliases){
+ const sel=$(id);sel.replaceChildren(new Option("Choose column",""));
+ h.forEach((x,i)=>{if(x.trim())sel.add(new Option(x,String(i)))});
+ for(const a of aliases){const i=h.findIndex(x=>nk(x)===a);if(i>=0){sel.value=String(i);break}}
+ sel.disabled=!h.length;sel.onchange=resetSeal;
 }
-sa.onchange=se.onchange=sealReset;
+const sealKeys=["awbnumber","awbno","awb","waybillnumber"];
+function liveReady(){
+ const L=BIG.live,h=L?.headers||[];
+ resetSeal();
+ $("liveSealInfo").textContent=L?L.file.name+" · "+sNum(L.rows)+" rows":"Upload FM Live Data in Upstream Planning.";
+ sealSelect("liveKey",h,sealKeys);sealSelect("liveHub",h,["pickuphub","pickuphubname","hub","fmhub","originhub"]);
+}
 function sealReady(){
- sf.disabled=false;
  const h=BIG.seal?.headers||[];
- sa.replaceChildren(new Option("Select column",""));se.replaceChildren(new Option("None · counts only",""));
- h.forEach((k,i)=>{if(k.trim()){sa.add(new Option(k,i+1));se.add(new Option(k,i+1))}});
- const idx=h.findIndex(k=>["sealtype","actualsealtype"].includes(nk(k)));
- if(idx>=0)sa.value=String(idx+1);
- sa.disabled=se.disabled=!h.length;sealReset();
+ resetSeal();$("sealFile").disabled=false;
+ sealSelect("destKey",h,sealKeys);sealSelect("destHub",h,["destinationname","destinationhubname","destinationhub","destination","desthub","hubname","hub","destinationdccorrect","destinationdc"]);
 }
-bigBox("sealFile","sealInfo","sealZip","seal");
-sr.onclick=async()=>{
- const B=BIG.seal,i=+sa.value-1,j=+se.value-1;
- if(!B||i<0||i===j)return;
- sf.disabled=sa.disabled=se.disabled=sr.disabled=true;so.replaceChildren();
- const counts=new Map(),checks={"Matched":0,"Mismatch":0,"Missing actual":0,"Missing expected":0,"Both missing":0};
- let total=0;
- function add(a,b){
-  a=String(a??"").trim();b=String(b??"").trim();
-  counts.set(a,(counts.get(a)||0)+1);total++;
-  if(j>=0)checks[!a&&!b?"Both missing":!a?"Missing actual":!b?"Missing expected":norm(a)===norm(b)?"Matched":"Mismatch"]++;
- }
+$("goLive").onclick=()=>{showTab(2);planningTab("fm")};
+function mapDate(x){return new Date(x.time).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST"}
+async function fetchSeal(){
+ if(sealFetch)return sealFetch;
+ const info=$("sealMapInfo");
+ $("cacheChoice").hidden=true;$("useCached").checked=false;info.textContent="Reading Google Sheet…";
+ sealFetch=(async()=>{
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),20000);
  try{
-  ss.textContent="Reading rows…";
-  if(B.data)B.data.forEach(r=>add(r[B.headers[i]],j<0?"":r[B.headers[j]]));
-  else await scanCsv(B.file,()=>{},r=>add(r[i],r[j]),p=>ss.textContent="Reading rows… "+p+"%");
-  const pairs=[...counts].sort((a,b)=>b[1]-a[1]).map(([k,n])=>[esc(k||"(blank)"),n]);
-  so.innerHTML='<div class="card"><h3>Seal type summary</h3>'+tbl("Seal type","Count",pairs,total)+'</div>'+(j<0?'':'<div class="card"><h3>Validation summary</h3>'+tbl("Result","Count",Object.entries(checks),total)+'</div>');
-  ss.textContent=j<0?"Counts only. No validation rules applied.":"Compared row by row, ignoring case and leading or trailing spaces.";
- }catch(e){ss.textContent=e.message}
- finally{sf.disabled=sa.disabled=se.disabled=sr.disabled=false}
+  const res=await fetch(sealURL,{cache:"no-store",credentials:"omit",signal:ctl.signal});
+  if(!res.ok)throw Error("Sheet unavailable");
+  let i,j;const map=new Map(),types=new Map();
+  await scanCsv(await res.blob(),h=>{i=h.indexOf("hub");j=h.indexOf("final");if(i<0||j<0)throw Error("Missing hub or Final")},
+   r=>{const k=sealNorm(r[i]),v=(r[j]||"").trim();
+    if(!k||!v||norm(v)==="#n/a")return;
+    const key=norm(v);if(!types.has(key))types.set(key,v);
+    const value=types.get(key);map.set(k,map.has(k)&&map.get(k)!==value?null:value)
+   },()=>{});
+  if(!map.size)throw Error("No seal types");
+  const data={time:Date.now(),rows:[...map]};
+  sealCache=data;let saved=true;
+  try{localStorage.setItem(cacheKey,JSON.stringify(data))}catch{saved=false}
+  info.textContent=sNum(map.size)+" destinations · "+mapDate(data)+(saved?"":" · Session only");
+  return data;
+ }catch(e){
+  info.textContent="Refresh failed. Check sheet access and hub / Final headers."+(sealCache?" Saved "+mapDate(sealCache):"");
+  $("cacheChoice").hidden=!sealCache;
+  return null;
+ }finally{clearTimeout(timer);sealFetch=null}
+ })();
+ return sealFetch;
+}
+$("syncSeal").onclick=async()=>{resetSeal();await fetchSeal()};
+$("useCached").onchange=resetSeal;
+$("sealZip").onclick=()=>{
+ if(!sealCompressed)return;
+ const a=document.createElement("a"),url=URL.createObjectURL(sealCompressed);a.download=BIG.seal.file.name+".gz";a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
 };
+$("sealFile").onchange=async function(){
+ const f=this.files[0],info=$("sealInfo");sealCompressed=null;BIG.seal=null;sealReady();$("sealZip").disabled=true;info.textContent="";
+ if(!f)return;
+ this.disabled=true;
+ try{
+  const csv=/\.csv$/i.test(f.name);
+  if(!csv&&f.size>150*1048576)throw Error("Please save this Excel file as CSV first.");
+  info.textContent="Compressing destination file…";
+  if(window.CompressionStream&&window.DecompressionStream)sealCompressed=await new Response(f.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  const source=sealCompressed?{name:f.name,size:f.size,stream:()=>sealCompressed.stream().pipeThrough(new DecompressionStream("gzip"))}:f;
+  let headers=[],rows=0,data;
+  if(csv)await scanCsv(source,(_,h)=>headers=h,()=>rows++,p=>info.textContent="Reading file… "+p+"%");
+  else{
+   const wb=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:"array"});
+   data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
+   headers=Object.keys(data[0]||{});rows=data.length;
+  }
+  if(!rows)throw Error("No data rows found.");
+  BIG.seal={file:source,headers,rows,data};
+  const size=b=>sNum(Math.ceil(b.size/1024))+" KB";
+  info.textContent=sNum(rows)+" rows · "+size(f)+(sealCompressed?" → "+size(sealCompressed):" · Compression unavailable");
+  $("sealZip").disabled=!sealCompressed;
+ }catch(e){info.textContent=e.message}
+ finally{sealReady()}
+};
+async function sealRead(B,i,j,fn,label){
+ if(i===j)throw Error("Choose different columns for "+label);
+ if(B.data)B.data.forEach(r=>fn(r[B.headers[i]],r[B.headers[j]]));
+ else await scanCsv(B.file,()=>{},r=>fn(r[i],r[j]),p=>statSeal.textContent=label+" · "+p+"%");
+}
+function allocate(values,percent,target){
+ const raw=values.map(v=>v*percent/100),out=raw.map(Math.floor);
+ let left=target-out.reduce((a,b)=>a+b,0);
+ const order=raw.map((v,i)=>[i,v-out[i]]).sort((a,b)=>b[1]-a[1]);
+ for(let i=0;i<left;i++)out[order[i][0]]++;
+ return out
+}
+function paintSeal(){
+ if(!sealData)return;
+ const pct=$("sealPct").valueAsNumber;
+ if(!Number.isFinite(pct)||pct<0||pct>100){resultSeal.hidden=true;statSeal.textContent="Enter an FM picked percentage from 0 to 100.";return}
+ const {groups,types,total,miss,details,stamp}=sealData;
+ const hubs=[...groups.keys()].sort((a,b)=>groups.get(b).n-groups.get(a).n||a.localeCompare(b));
+ const actual=hubs.map(h=>types.map(t=>groups.get(h).m.get(t)||0));
+ const sums=types.map((_,j)=>actual.reduce((n,r)=>n+r[j],0)),grand=Math.round(total*pct/100);
+ const targets=allocate(sums,pct,grand),picked=types.map((_,j)=>allocate(actual.map(r=>r[j]),pct,targets[j]));
+ const kpi=(k,n)=>'<div class="kpi"><div class="kl">'+esc(k)+'</div><div class="kv">'+sNum(n)+'</div></div>';
+ $("sealStats").innerHTML=kpi("FM Live rows",total)+kpi("Pickup hubs",hubs.length)+kpi("Unmapped · actual",miss)+kpi("Picked at "+pct+"%",grand);
+ const th=t=>'<th class="n">'+esc(t)+'</th>',td=n=>'<td class="n">'+sNum(n)+'</td>';
+ let html='<table><thead><tr><th>Pickup Hub</th>'+types.map(th).join("")+th("Grand Total")+'</tr></thead><tbody>';
+ hubs.forEach((h,i)=>{
+  const row=picked.map(col=>col[i]);
+  html+='<tr><td>'+esc(h)+'</td>'+row.map(td).join("")+td(row.reduce((n,v)=>n+v,0))+'</tr>';
+ });
+ html+='<tr class="t"><td>Grand Total</td>'+targets.map(td).join("")+td(grand)+'</tr>';
+ $("sealGrid").innerHTML=html+"</tbody></table>";
+ $("sealCaption").textContent="FM picked "+pct+"% · Applied to each seal type at every pickup hub · Mapping "+stamp;
+ $("sealCard").dataset.t="Pickup hub by seal type · "+pct+"%";
+ $("sealAudit").innerHTML="<h3>#N/A breakdown · actual rows</h3>"+tbl("Reason","Count",Object.entries(details),miss);
+ statSeal.textContent="Each FM Live row counts once. #N/A is included in the totals.";resultSeal.hidden=false
+}
+$("sealPct").oninput=paintSeal;
+$("sealCopy").onclick=function(){doCopy([$("sealCard")],this,"Copy")};
+$("sealImg").onclick=function(){doImg($("sealCard"),this,"Image","Pickup-hub-seal-summary")};
+$("sealRun").onclick=async function(){
+ resetSeal();
+ const L=BIG.live,D=BIG.seal;
+ if(!L||!D){statSeal.textContent="Load FM Live Data and the destination file first.";return}
+ const keys=["liveKey","liveHub","destKey","destHub"];
+ if(keys.some(k=>!$(k).value)){statSeal.textContent="Select all four columns first.";return}
+ const [a,b,c,d]=keys.map(k=>Number($(k).value));
+ const controls=[...keys,"sealRun","sealFile","syncSeal","useCached","f5","gl","f7"].map($);
+ const held=controls.map(x=>x.disabled);
+ if($("gl").disabled||$("f5").disabled){statSeal.textContent="Wait for FM Live processing to finish.";return}
+ controls.forEach(x=>x.disabled=true);
+ try{
+  const cached=$("useCached").checked,ref=cached?sealCache:await fetchSeal();
+  if(!ref)throw Error("No current mapping. Refresh the sheet or select a saved copy if available.");
+  const lookup=new Map(ref.rows),needed=new Set(),matched=new Map(),labels=new Map();
+  statSeal.textContent="Reading FM Live…";
+  await sealRead(L,a,b,x=>{const k=norm(x);if(k)needed.add(k)},"FM Live");
+  await sealRead(D,c,d,(x,y)=>{
+   const k=norm(x),dest=sealNorm(y);
+   if(!needed.has(k)||!dest||dest==="#n/a")return;
+   matched.set(k,matched.has(k)&&matched.get(k)!==dest?null:dest)
+  },"Matching destinations");
+  const groups=new Map(),details={"Missing AWB":0,"No destination found":0,"Conflicting destinations":0,"No seal in sheet":0,"Conflicting seals":0};
+  let total=0,miss=0;
+  await sealRead(L,a,b,(x,y)=>{
+   const k=norm(x),dest=matched.get(k),v=lookup.get(dest);
+   let t=v;
+   if(!v){t="#N/A";miss++;details[!k?"Missing AWB":dest===null?"Conflicting destinations":!dest?"No destination found":v===null?"Conflicting seals":"No seal in sheet"]++}
+   const h=String(y??"").trim()||"(blank)",key=sealNorm(h);
+   if(!labels.has(key))labels.set(key,h);
+   const name=labels.get(key);
+   if(!groups.has(name))groups.set(name,{n:0,m:new Map()});
+   const g=groups.get(name);g.n++;g.m.set(t,(g.m.get(t)||0)+1);total++
+  },"Grouping pickup hubs");
+  if(!total)throw Error("FM Live has no rows.");
+  const types=[...new Set(lookup.values())].filter(Boolean).sort();if(miss)types.push("#N/A");
+  sealData={groups,types,total,miss,details,stamp:(cached?"saved ":"")+mapDate(ref)};paintSeal()
+ }catch(e){statSeal.textContent=e.message}
+ finally{controls.forEach((x,i)=>x.disabled=held[i])}
+};
+liveReady();sealReady();
 </script>
 </body>
 </html>
