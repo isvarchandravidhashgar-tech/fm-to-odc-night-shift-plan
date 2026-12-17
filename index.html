@@ -94,6 +94,7 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 #sealVisibility button[aria-expanded="false"]{background:var(--lime);color:#173b2f}
 #delayBox{margin:12px 0}#delayBox input{max-width:45%;padding:8px;border:1px solid var(--bd);border-radius:6px;text-align:center;font-weight:700}
 #delayBox small{color:#006350;font-weight:600}#delayBox input[aria-invalid=true]{border-color:#b42318}
+#sealMix{max-width:850px;margin:8px auto;padding:6px 10px;border-top:3px solid #00735c} #sealMix table{width:100%;margin:0} #sealMix td,#sealMix th{padding:5px 8px;font-size:13px;white-space:nowrap} #sealMix .n{text-align:center;font-variant-numeric:tabular-nums} #sealMix td:first-child,#sealMix td:last-child{font-weight:700;color:#005b49} #sealMix tr:nth-child(even){background:#eef8f3}
 </style>
 </head>
 <body>
@@ -166,9 +167,11 @@ select{padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:
 <datalist id="delayOptions"><option value="10K"></option><option value="20K"></option><option value="25K"></option><option value="30K"></option><option value="35K"></option><option value="40K"></option><option value="50K"></option></datalist>
 <button class="cp" id="delayReset">Reset delayed load</button></div>
 <div id="sealVisibility">
+<button id="toggleShare" aria-controls="sealMix" aria-expanded="true">Hide Seal Mix</button>
 <button id="toggleOne" aria-controls="sealSite0" aria-expanded="true">Hide ONE NCR</button>
 <button id="toggleBil" aria-controls="sealSite1" aria-expanded="true">Hide NCR Bilaspur DC</button>
 </div>
+<div class="card" id="sealMix"></div>
 <div class="sealSites"><div class="card sealSite" id="sealSite0"></div><div class="card sealSite" id="sealSite1"></div></div>
 <div class="card" id="sealAudit"></div>
 </div></section>
@@ -892,6 +895,11 @@ for(const i of [0,1])$("delay"+i).oninput=paintSeal;
 $("delayReset").onclick=()=>{$("delay0").value=$("delay1").value="";paintSeal()};
 for(const id of ["f4","f5"])$(id).addEventListener("change",()=>{$("delay0").value=$("delay1").value=""});
 const sealHubLimits=[0,0];
+$("toggleShare").onclick=function(){
+ const card=$("sealMix");card.hidden=!card.hidden;
+ this.setAttribute("aria-expanded",String(!card.hidden));
+ this.textContent=(card.hidden?"Unhide":"Hide")+" Seal Mix";
+};
 function paintSeal(){
  if(!sealData)return;
  const pct=$("sealPct").valueAsNumber;
@@ -917,6 +925,8 @@ function paintSeal(){
  summary.add(["DC","Pickup Hub",...types.flatMap(t=>[t+" Actual",t+" "+pct+"%"]),"Grand Total Actual","Grand Total "+pct+"%","Delayed Load"]);
  const th=t=>'<th class="n">'+esc(t)+'</th>',td=n=>'<td class="n">'+sNum(n)+'</td>';
  const addCSV=(dc,h,a,p,delay="")=>summary.add([dc,h,...a.flatMap((n,j)=>[n,p[j]]),sum(a),sum(p),delay]);
+ const mix=$("sealMix");
+ let rows="";
  sites.forEach((site,s)=>{
   const ids=buckets[s],card=$("sealSite"+s);
   const raw=types.map((_,j)=>ids.reduce((n,i)=>n+actual[i][j],0));
@@ -928,6 +938,10 @@ function paintSeal(){
   addCSV(site,"Grand Total",raw,adjusted,delay);
   let html='<table><thead><tr><th>Pickup Hub</th>'+types.map(th).join("")+th("Grand Total")+'</tr></thead><tbody>';
   html+='<tr class="t"><td>Grand Total</td>'+adjusted.map(td).join("")+td(sum(adjusted))+'</tr>';
+  const dcTotal=sum(adjusted);
+  const shares=adjusted.map(n=>dcTotal?(100*n/dcTotal).toFixed(2)+"%":"—");
+  const overall=dcTotal?"100%":"—";
+  rows+='<tr class="dcShare"><td>'+esc(site)+'</td>'+shares.concat(overall).map(td).join("")+'</tr>';
   const limit=sealHubLimits[s];
   const ranked=ids.map(i=>({i,count:picked.reduce((n,col)=>n+col[i],0)})).sort((a,b)=>b.count-a.count||a.i-b.i);
   const shown=limit?Math.min(limit,ids.length):ids.length;
@@ -944,6 +958,7 @@ function paintSeal(){
   card.querySelector(".ci").onclick=function(){doImg(card,this,"Image",s?"Bilaspur-Seals":"ONE-NCR-Seals")};
  });
  addCSV("All DCs","Grand Total",sums,net,grand-sum(net));
+ mix.innerHTML='<div class="wrap"><table aria-label="DC-wise seal percentages"><thead><tr><th>DC · Seal %</th>'+types.concat("Total").map(th).join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
  sealData.summary=summary.finish();sealData.pct=pct;
  $("sealNA").disabled=!miss;
  const kpi=(k,n)=>'<div class="kpi"><div class="kl">'+esc(k)+'</div><div class="kv">'+sNum(n)+'</div></div>';
